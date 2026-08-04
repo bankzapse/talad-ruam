@@ -3,7 +3,7 @@ import { getSellers } from "@/lib/data";
 import { getLineStatus, isFriendWithOA } from "@/lib/line";
 import { NOTIFY_EVENTS, NOTIFY_LABEL } from "@/lib/notify";
 import { getNotifySettings } from "@/lib/data";
-import { saveNotifySettingsAction } from "@/app/actions";
+import { saveNotifySettingsAction, toggleBlockAction } from "@/app/actions";
 import SubmitButton from "@/components/SubmitButton";
 
 export const dynamic = "force-dynamic";
@@ -136,25 +136,42 @@ export default async function AdminLine({
           )}
           {sellers.map((s) => {
             const f = friends.get(s.id);
+            const toggle = toggleBlockAction.bind(null, s.id, !s.blocked, "/admin/line");
             return (
-              <div key={s.id} className="flex items-center justify-between gap-3 p-3 text-sm">
-                <span className="min-w-0 truncate">
+              <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                <span className="min-w-0 flex-1 truncate">
                   {s.shopName ?? s.displayName}
+                  {s.blocked && (
+                    <span className="ml-2 rounded bg-red-50 px-1.5 text-xs text-red-600">ระงับอยู่</span>
+                  )}
                   {!s.lineUserId && (
                     <span className="ml-2 text-xs text-slate-400">(ไม่ได้ล็อกอินด้วย LINE)</span>
                   )}
                 </span>
-                <span
-                  className={`chip shrink-0 ${
-                    f === true
-                      ? "border-brand/30 bg-brand-light text-brand-dark"
-                      : f === false
-                      ? "border-red-200 bg-red-50 text-red-600"
-                      : "border-slate-200 bg-slate-50 text-slate-400"
-                  }`}
-                >
-                  {f === true ? "✓ เพิ่มเพื่อนแล้ว" : f === false ? "✗ ยังไม่เพิ่ม" : "ตรวจไม่ได้"}
-                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span
+                    className={`chip ${
+                      f === true
+                        ? "border-brand/30 bg-brand-light text-brand-dark"
+                        : f === false
+                        ? "border-red-200 bg-red-50 text-red-600"
+                        : "border-slate-200 bg-slate-50 text-slate-400"
+                    }`}
+                  >
+                    {f === true ? "✓ เพิ่มเพื่อนแล้ว" : f === false ? "✗ ยังไม่เพิ่ม" : "ตรวจไม่ได้"}
+                  </span>
+                  {/* ระงับร้าน = ซ่อนประกาศทั้งหมด + ร้านล็อกอินทำอะไรไม่ได้ · กลับคืนได้ */}
+                  <form action={toggle}>
+                    <SubmitButton
+                      className={`btn px-2.5 py-1 text-xs ${
+                        s.blocked ? "btn-primary" : "border border-red-200 bg-red-50 text-red-600"
+                      }`}
+                      pendingText="…"
+                    >
+                      {s.blocked ? "เปิดร้านอีกครั้ง" : "ระงับร้าน"}
+                    </SubmitButton>
+                  </form>
+                </div>
               </div>
             );
           })}

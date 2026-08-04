@@ -419,10 +419,11 @@ export async function adjustExpiryAction(sellerId: string, formData: FormData) {
   await adjustExpiry(sellerId, days, reason);
   redirect("/admin/payments");
 }
-export async function toggleBlockAction(sellerId: string, blocked: boolean) {
+export async function toggleBlockAction(sellerId: string, blocked: boolean, from?: string) {
   await requireAdmin();
   await setSellerBlocked(sellerId, blocked);
-  redirect("/admin");
+  // กลับหน้าที่กดมา (เช่น /admin/line) — ไม่งั้นเด้งออกไป /admin เสมอ
+  redirect(safeNext(from, "/admin"));
 }
 // ---------- admin: หมวดหมู่ ----------
 export async function createCategoryAction(formData: FormData) {

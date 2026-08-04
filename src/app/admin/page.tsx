@@ -48,7 +48,7 @@ export default async function AdminHome() {
           <div className="space-y-2">
             {sellers.map((s) => {
               const dleft = daysLeft(s.membershipExpiresAt);
-              const toggle = toggleBlockAction.bind(null, s.id, !s.blocked);
+              const toggle = toggleBlockAction.bind(null, s.id, !s.blocked, "/admin");
               const toggleVerify = toggleCompanyVerifyAction.bind(null, s.id, !s.companyVerified);
               return (
                 <div key={s.id} className="card flex items-center gap-2 p-3">
