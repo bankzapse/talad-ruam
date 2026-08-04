@@ -17,6 +17,8 @@ import {
   startTrial,
   createPayment,
   verifyPayment,
+  isSlipRefUsed,
+  getPaymentSettings,
   rejectPayment,
   adjustExpiry,
   setSellerBlocked,
@@ -56,7 +58,7 @@ import { needsShipping } from "@/lib/types";
 import { notify } from "@/lib/notify";
 import { safeNext } from "@/lib/url";
 import { isLineLoginConfigured } from "@/lib/line-login";
-import { verifySlipAmount } from "@/lib/slip";
+import { verifySlip } from "@/lib/slip";
 import { provinceName, districtName, subdistrictName, isValidGeo } from "@/lib/geo";
 import { setAdminPassword, requireAdmin } from "@/lib/admin-auth";
 import { createSessionToken } from "@/lib/session";
@@ -312,6 +314,11 @@ export async function verifyPhoneAction(formData: FormData) {
 export async function startTrialAction(_sellerId: string) {
   const seller = await getCurrentSeller();
   if (!seller) redirect("/login");
+  // ทดลองฟรีต้องยืนยันเบอร์ก่อน — 1 เบอร์ = 1 สิทธิ์ (setSellerPhoneVerified กันเบอร์ซ้ำ)
+  // ไม่งั้นเปลี่ยน LINE account = ได้ทดลองใหม่ไม่จำกัด ไม่ต้องจ่ายค่าสมาชิกเลย
+  if (!seller!.phoneVerified) {
+    redirect("/sell/verify-phone?need=trial");
+  }
   await startTrial(seller!.id);
   redirect("/sell/membership");
 }
@@ -332,10 +339,16 @@ export async function payAction(_sellerId: string, formData: FormData) {
 
   const payment = await createPayment(seller!.id, packageId, slipPath, amount);
 
-  // ถ้าตั้งค่า API ตรวจสลิป (SLIP_VERIFY_*) → ยืนยันอัตโนมัติเมื่อยอดตรง (รวมเลขลงท้าย)
+  // ถ้าตั้งค่า API ตรวจสลิป (SLIP_VERIFY_*) → ยืนยันอัตโนมัติเมื่อ:
+  //   1. ยอดตรงเป๊ะ (รวมเลขลงท้าย)  2. โอนเข้าบัญชีบริษัทจริง  3. สลิปยังไม่เคยถูกใช้
+  // ขาดข้อไหน = ไม่ auto-verify ตกไปให้ admin ตรวจมือ (กันสลิปปลอม/โอนให้คนอื่น/ใช้ซ้ำ)
   if (pkg) {
-    const result = await verifySlipAmount(slipPath, amount ?? pkg.price);
-    if (result?.verified) await verifyPayment(payment.id);
+    const pay = await getPaymentSettings();
+    const receiver = pay.promptpayId || pay.accountNo || "";
+    const result = await verifySlip(slipPath, amount ?? pkg.price, receiver);
+    if (result?.verified && !(await isSlipRefUsed(result.ref))) {
+      await verifyPayment(payment.id, result.ref);
+    }
   }
   redirect("/sell/membership?paid=1");
 }
@@ -616,7 +629,9 @@ export async function createOrderAction(listingId: string, formData: FormData) {
 // ตรวจว่าออร์เดอร์นี้เป็นของผู้ขายที่ล็อกอินอยู่จริง (กัน IDOR)
 // ลำดับสถานะที่เปลี่ยนได้จริง — กันยิงฟอร์มซ้ำย้อนสถานะ (เช่น ยกเลิกไปแล้วกลับมายืนยัน)
 const ORDER_FLOW: Record<string, string[]> = {
-  pending: ["confirmed", "shipped", "cancelled"],
+  // ต้อง "ยืนยัน" ก่อนเสมอ (ยืนยัน = ตัดสต็อก) จะข้ามไปจัดส่งเลยไม่ได้
+  // ไม่งั้น pending → shipped ตัดสต็อกไม่ทัน ประกาศไม่มีวันหมด รับออร์เดอร์เกินของจริง
+  pending: ["confirmed", "cancelled"],
   confirmed: ["shipped", "completed", "cancelled"],
   shipped: ["completed", "cancelled"],
   completed: [],
@@ -639,11 +654,13 @@ async function ownedOrder(orderId: string, to?: string) {
 
 export async function confirmOrderAction(orderId: string) {
   const { seller, order } = await ownedOrder(orderId, "confirmed");
+  // ตัดสต็อกก่อนยืนยัน — ถ้าของหมด (ผู้ซื้อคนอื่นตัดไปก่อน) ห้ามยืนยัน
+  const ok = await consumeStock(order.listingId, order.qty);
+  if (!ok) redirect("/sell/orders?error=soldout");
   await updateOrder(orderId, {
     status: "confirmed",
     confirmedAt: new Date().toISOString(),
   });
-  await consumeStock(order.listingId, order.qty);
   await notify(
     "order_confirmed",
     order.buyerKey,

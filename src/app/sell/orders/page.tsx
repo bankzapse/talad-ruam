@@ -92,6 +92,11 @@ export default async function SellerOrders({
           กรุณากรอกเลขพัสดุก่อนกดจัดส่ง (วิธีรับของแบบส่งพัสดุต้องมีเลขติดตาม)
         </div>
       )}
+      {sp.error === "soldout" && (
+        <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          ยืนยันไม่ได้ — สินค้าหมดสต็อกแล้ว (มีผู้ซื้อรายอื่นตัดของไปก่อน) กรุณายกเลิกรายการนี้
+        </div>
+      )}
 
       {orders.length === 0 ? (
         <div className="card p-10 text-center text-slate-400">

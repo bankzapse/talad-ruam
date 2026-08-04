@@ -60,4 +60,28 @@ function seed(): DB {
   };
 }
 
-export const db: DB = globalThis.__TALAD_DB__ ?? (globalThis.__TALAD_DB__ = seed());
+const realDb: DB = globalThis.__TALAD_DB__ ?? (globalThis.__TALAD_DB__ = seed());
+
+// -----------------------------------------------------------------------------
+// กันข้อมูล demo หลุดขึ้น production เงียบ ๆ
+//
+// data.ts จะแตะ `db` ก็ต่อเมื่อ isSupabaseReady() เป็น false เท่านั้น
+// บน production ถ้ามันเป็น false = env Supabase หาย/พิมพ์ผิด → เราต้องพังดัง ๆ
+// ไม่ใช่เสิร์ฟร้านปลอมแล้วเขียนลง memory ที่หายทุก request
+//
+// Proxy ดักทุกการเข้าถึง property บน production แล้วโยน error ทันที
+// (dev ปล่อยผ่าน เพื่อให้โหมด demo ยังใช้ทดสอบได้)
+export const db: DB =
+  process.env.NODE_ENV === "production"
+    ? new Proxy(realDb, {
+        get() {
+          throw new Error(
+            "Supabase ไม่ได้ตั้งค่าใน production — ปฏิเสธการใช้ข้อมูล demo " +
+              "(ตรวจ NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY บน Vercel)"
+          );
+        },
+        set() {
+          throw new Error("Supabase ไม่ได้ตั้งค่าใน production — เขียนข้อมูล demo ไม่ได้");
+        },
+      })
+    : realDb;

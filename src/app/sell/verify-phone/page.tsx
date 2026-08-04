@@ -18,7 +18,7 @@ const ERR: Record<string, string> = {
 export default async function VerifyPhone({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; need?: string }>;
 }) {
   const seller = await getCurrentSeller();
   if (!seller) redirect(signInUrl({ next: "/sell/verify-phone" }));
@@ -37,6 +37,11 @@ export default async function VerifyPhone({
           </p>
         </div>
 
+        {sp.need === "trial" && !sp.error && (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
+            ยืนยันเบอร์ก่อนเริ่มทดลองฟรี — กันเปิดหลายบัญชีรับสิทธิ์ทดลองซ้ำ (1 เบอร์ = 1 สิทธิ์)
+          </div>
+        )}
         {sp.error && (
           <div className="mt-4 rounded-lg bg-red-50 p-2 text-center text-xs text-red-600">
             {ERR[sp.error] ?? "เกิดข้อผิดพลาด"}

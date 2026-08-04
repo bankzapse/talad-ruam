@@ -843,6 +843,8 @@ export async function startTrial(sellerId: string): Promise<void> {
   exp.setDate(exp.getDate() + TRIAL_DAYS);
   if (isSupabaseReady()) {
     const s = await getSeller(sellerId);
+    // ด่านสำรอง: ต้องยืนยันเบอร์ก่อน (ผูกทดลองกับเบอร์ที่ไม่ซ้ำ) — ดู startTrialAction
+    if (s && !s.phoneVerified) return;
     if (s && !s.trialUsed) {
       await sb()
         .from("sellers")
@@ -897,7 +899,17 @@ export async function createPayment(
 }
 
 // ยืนยันการจ่าย → ต่ออายุ "ต่อท้ายวันเดิม"
-export async function verifyPayment(paymentId: string): Promise<void> {
+// สลิปนี้เคยถูกใช้ยืนยันบิลอื่นแล้วหรือยัง — กันอัปสลิปเดิมซ้ำหลายรอบ
+export async function isSlipRefUsed(ref: string | null | undefined): Promise<boolean> {
+  if (!ref) return false;
+  if (isSupabaseReady()) {
+    const { data } = await sb().from("payments").select("id").eq("slip_ref", ref).limit(1);
+    return (data?.length ?? 0) > 0;
+  }
+  return db.payments.some((p) => (p as { slipRef?: string }).slipRef === ref);
+}
+
+export async function verifyPayment(paymentId: string, slipRef?: string | null): Promise<void> {
   if (isSupabaseReady()) {
     const { data: pay } = await sb().from("payments").select("*").eq("id", paymentId).maybeSingle();
     if (!pay || pay.status === "verified") return;
@@ -912,7 +924,11 @@ export async function verifyPayment(paymentId: string): Promise<void> {
     base.setDate(base.getDate() + pkg.days);
     await sb()
       .from("payments")
-      .update({ status: "verified", verified_at: new Date().toISOString() })
+      .update({
+        status: "verified",
+        verified_at: new Date().toISOString(),
+        ...(slipRef ? { slip_ref: slipRef } : {}),
+      })
       .eq("id", paymentId);
     await sb()
       .from("sellers")
@@ -923,6 +939,7 @@ export async function verifyPayment(paymentId: string): Promise<void> {
   }
   const pay = db.payments.find((p) => p.id === paymentId);
   if (!pay || pay.status === "verified") return;
+  if (slipRef) (pay as { slipRef?: string }).slipRef = slipRef;
   const pkg = db.packages.find((p) => p.id === pay.packageId);
   const seller = db.sellers.find((s) => s.id === pay.sellerId);
   if (!pkg || !seller) return;
@@ -1486,24 +1503,35 @@ export async function updateOrder(
 
 // ตัดสต็อกตอนร้าน "ยืนยัน" ออร์เดอร์ (ไม่ใช่ตอนสั่ง — ออร์เดอร์ที่ร้านยังไม่รับไม่ควรกินของ)
 // สต็อกหมด → ปิดประกาศเป็น "ขายแล้ว" อัตโนมัติ
-export async function consumeStock(listingId: string | null, qty: number): Promise<void> {
-  if (!listingId) return;
+// ตัดสต็อก — คืน false ถ้าของไม่พอ (ผู้ซื้ออีกคนตัดไปก่อน) ให้ผู้เรียกยกเลิกการยืนยัน
+// ใช้ RPC consume_stock (migration 014) ที่ตัดแบบ atomic + การ์ด stock >= qty
+// กัน race: 2 คนกดยืนยันชิ้นสุดท้ายพร้อมกัน อ่าน stock=1 ทั้งคู่แล้วเขียน 0 ทั้งคู่ = ขายเกิน
+export async function consumeStock(listingId: string | null, qty: number): Promise<boolean> {
+  if (!listingId) return true;
   const l = await getListing(listingId);
-  if (!l || l.stock === null) return; // ไม่จำกัด
+  if (!l || l.stock === null) return true; // ไม่จำกัดสต็อก
 
-  const left = Math.max(0, l.stock - qty);
   if (isSupabaseReady()) {
+    const { data, error } = await sb().rpc("consume_stock", {
+      p_listing: listingId,
+      p_qty: qty,
+    });
+    if (!error) return data === true; // RPC คืน true = ตัดสำเร็จ, false = ของไม่พอ
+
+    // RPC ยังไม่ถูกติดตั้ง (ยังไม่รัน migration 014) → fallback แบบเดิม (มี race เล็กน้อย)
+    if (l.stock < qty) return false;
+    const left = l.stock - qty;
     const patch: Record<string, unknown> = { stock: left };
     if (left === 0) patch.status = "sold";
-    const res = await sb().from("listings").update(patch).eq("id", listingId);
-    if (res.error && left === 0) await sb().from("listings").update({ status: "sold" }).eq("id", listingId);
-    return;
+    await sb().from("listings").update(patch).eq("id", listingId).gte("stock", qty);
+    return true;
   }
   const d = db.listings.find((x) => x.id === listingId);
-  if (d) {
-    d.stock = left;
-    if (left === 0) d.status = "sold";
-  }
+  if (!d || d.stock === null) return true;
+  if (d.stock < qty) return false;
+  d.stock -= qty;
+  if (d.stock === 0) d.status = "sold";
+  return true;
 }
 
 // คืนสต็อกเมื่อออร์เดอร์ที่เคยยืนยันแล้วถูกยกเลิก

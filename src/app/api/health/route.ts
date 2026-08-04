@@ -20,6 +20,10 @@ export async function GET() {
       checks.database = "error";
       ok = false;
     }
+  } else if (process.env.NODE_ENV === "production") {
+    // ไม่ได้ตั้ง Supabase บน production = พัง ไม่ใช่ "demo" — ต้องขึ้น degraded ให้ monitor เห็น
+    checks.database = "not_configured";
+    ok = false;
   } else {
     checks.database = "demo";
   }
