@@ -19,6 +19,10 @@ import {
   verifyPayment,
   isSlipRefUsed,
   getPaymentSettings,
+  getUsableCoupon,
+  redeemCoupon,
+  createCoupon,
+  setCouponActive,
   rejectPayment,
   adjustExpiry,
   setSellerBlocked,
@@ -343,10 +347,20 @@ export async function payAction(_sellerId: string, formData: FormData) {
   if (!slipPath) redirect("/sell/membership?error=noslip");
 
   const pkg = (await getPackages(true)).find((p) => p.id === packageId);
-  // ยอดรวมเลขลงท้าย (จาก PackagePicker) — ตรวจว่าจำนวนเต็มตรงกับราคาแพ็ก
+
+  // คูปองส่วนลดค่าสมาชิก — ตรวจซ้ำฝั่ง server (ไม่เชื่อส่วนลด/ยอดจาก client)
+  const couponCode = String(formData.get("coupon") || "").trim().toUpperCase();
+  const coupon = couponCode ? await getUsableCoupon(couponCode) : null;
+  const effPrice = pkg
+    ? coupon
+      ? Math.max(1, Math.round(pkg.price * (1 - coupon.percent / 100)))
+      : pkg.price
+    : 0;
+
+  // ยอดรวมเลขลงท้าย (จาก PackagePicker) — จำนวนเต็มต้องตรงกับราคาหลังหักส่วนลด
   const payAmount = Number(formData.get("payAmount") || 0);
   const amount =
-    pkg && payAmount >= pkg.price && payAmount < pkg.price + 1 ? payAmount : pkg?.price;
+    pkg && payAmount >= effPrice && payAmount < effPrice + 1 ? payAmount : effPrice;
 
   const payment = await createPayment(seller!.id, packageId, slipPath, amount);
 
@@ -354,11 +368,12 @@ export async function payAction(_sellerId: string, formData: FormData) {
   //   1. ยอดตรงเป๊ะ (รวมเลขลงท้าย)  2. โอนเข้าบัญชีบริษัทจริง  3. สลิปยังไม่เคยถูกใช้
   // ขาดข้อไหน = ไม่ auto-verify ตกไปให้ admin ตรวจมือ (กันสลิปปลอม/โอนให้คนอื่น/ใช้ซ้ำ)
   if (pkg) {
-    const pay = await getPaymentSettings();
-    const receiver = pay.promptpayId || pay.accountNo || "";
-    const result = await verifySlip(slipPath, amount ?? pkg.price, receiver);
+    const paySettings = await getPaymentSettings();
+    const receiver = paySettings.promptpayId || paySettings.accountNo || "";
+    const result = await verifySlip(slipPath, amount ?? effPrice, receiver);
     if (result?.verified && !(await isSlipRefUsed(result.ref))) {
       await verifyPayment(payment.id, result.ref);
+      if (coupon) await redeemCoupon(coupon.code); // นับใช้คูปองเมื่อจ่ายสำเร็จเท่านั้น
     }
   }
   redirect("/sell/membership?paid=1");
@@ -461,6 +476,27 @@ export async function toggleCompanyVerifyAction(sellerId: string, verified: bool
   await requireAdmin();
   await setSellerCompanyVerified(sellerId, verified);
   redirect("/admin");
+}
+
+// ---------- คูปองส่วนลดค่าสมาชิก (admin) ----------
+export async function createCouponAction(formData: FormData) {
+  await requireAdmin();
+  const code = String(formData.get("code") || "").trim().toUpperCase();
+  const percent = Math.floor(Number(formData.get("percent") || 0));
+  const maxRaw = String(formData.get("maxUses") || "").trim();
+  const maxUses = maxRaw ? Math.max(1, Math.floor(Number(maxRaw))) : null;
+  const expRaw = String(formData.get("expiresAt") || "").trim();
+  const expiresAt = expRaw ? new Date(expRaw).toISOString() : null;
+
+  const res = await createCoupon({ code, percent, maxUses, expiresAt });
+  if (!res.ok) redirect(`/admin/coupons?error=${res.reason}`);
+  redirect("/admin/coupons?saved=1");
+}
+
+export async function toggleCouponAction(code: string, active: boolean) {
+  await requireAdmin();
+  await setCouponActive(code, active);
+  redirect("/admin/coupons");
 }
 
 export async function saveAdminPasswordAction(formData: FormData) {

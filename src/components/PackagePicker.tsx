@@ -6,6 +6,7 @@ type Pkg = {
   id: string;
   name: string;
   price: number;
+  salePrice?: number; // ราคาหลังหักคูปอง (ถ้ามี)
   days: number;
   amount: string; // ยอดที่ต้องโอน (รวมเลขลงท้าย) เช่น "99.37"
   ss: string; // เลขลงท้าย 2 หลัก
@@ -40,7 +41,13 @@ export default function PackagePicker({
               }`}
             >
               <div className="text-xs font-medium text-slate-700">{p.name}</div>
-              <div className="text-lg font-bold text-brand-dark">{p.price}฿</div>
+              {p.salePrice != null ? (
+                <div className="text-lg font-bold text-red-500">
+                  {p.salePrice}฿ <span className="text-xs text-slate-400 line-through">{p.price}฿</span>
+                </div>
+              ) : (
+                <div className="text-lg font-bold text-brand-dark">{p.price}฿</div>
+              )}
               <div className="text-[10px] text-slate-400">~{perMonth}฿/ด.</div>
             </button>
           );

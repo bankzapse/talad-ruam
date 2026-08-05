@@ -15,6 +15,7 @@ export default async function AdminNav({ active }: { active: string }) {
     { key: "payments", href: "/admin/payments", label: `การชำระเงิน${pendingPay ? ` (${pendingPay})` : ""}` },
     { key: "reports", href: "/admin/reports", label: "สรุปรายได้" },
     { key: "packages", href: "/admin/packages", label: "แพ็กสมาชิก" },
+    { key: "coupons", href: "/admin/coupons", label: "คูปอง" },
     { key: "line", href: "/admin/line", label: "แจ้งเตือน LINE" },
     { key: "settings", href: "/admin/settings", label: "ตั้งค่าบัญชี" },
   ];

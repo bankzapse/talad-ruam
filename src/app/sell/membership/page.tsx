@@ -2,7 +2,7 @@ import { signInUrl } from "@/lib/url";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getCurrentSeller } from "@/lib/auth";
-import { getPackages, getSellerPayments, getPaymentSettings } from "@/lib/data";
+import { getPackages, getSellerPayments, getPaymentSettings, getUsableCoupon } from "@/lib/data";
 import { daysLeft, formatBahtExact, timeAgo } from "@/lib/format";
 import { startTrialAction, payAction, resubmitSlipAction } from "@/app/actions";
 import SlipUpload from "@/components/SlipUpload";
@@ -16,11 +16,18 @@ export const dynamic = "force-dynamic";
 export default async function Membership({
   searchParams,
 }: {
-  searchParams: Promise<{ paid?: string; error?: string }>;
+  searchParams: Promise<{ paid?: string; error?: string; coupon?: string }>;
 }) {
   const seller = await getCurrentSeller();
   if (!seller) redirect(signInUrl({ next: "/sell/membership" }));
   const sp = await searchParams;
+
+  // คูปองส่วนลดค่าสมาชิก — ตรวจฝั่ง server เสมอ (ไม่เชื่อส่วนลดจาก client)
+  const couponCode = (sp.coupon ?? "").trim().toUpperCase();
+  const coupon = couponCode ? await getUsableCoupon(couponCode) : null;
+  const discPrice = (price: number) =>
+    coupon ? Math.max(1, Math.round(price * (1 - coupon.percent / 100))) : price;
+
   const [packages, allPackages, payments, bank] = await Promise.all([
     getPackages(true),
     getPackages(),
@@ -36,11 +43,13 @@ export default async function Membership({
   const ss = String(satang).padStart(2, "0");
   const pickerPackages = await Promise.all(
     packages.map(async (p) => {
-      const total = p.price + satang / 100;
+      const effective = discPrice(p.price);
+      const total = effective + satang / 100;
       return {
         id: p.id,
         name: p.name,
         price: p.price,
+        salePrice: coupon ? effective : undefined,
         days: p.days,
         amount: total.toFixed(2),
         ss,
@@ -94,7 +103,29 @@ export default async function Membership({
       )}
 
       {/* ขั้นตอนจ่าย: สแกน QR → โอน → แนบสลิป → เลือกแพ็ก → ยืนยัน */}
-      <form action={pay} className="mt-6 card p-5">
+      {/* คูปองส่วนลด — ฟอร์ม GET แยก reload หน้าพร้อม ?coupon= (ราคา/QR ปรับตามส่วนลด) */}
+      <form method="get" className="mt-6 flex flex-wrap items-end gap-2">
+        <div className="flex-1">
+          <label className="label">คูปองส่วนลด (ถ้ามี)</label>
+          <input
+            name="coupon"
+            defaultValue={couponCode}
+            className="input py-2 text-sm uppercase"
+            placeholder="กรอกรหัสคูปอง"
+          />
+        </div>
+        <button className="btn-outline px-4 py-2 text-sm">ใช้คูปอง</button>
+      </form>
+      {couponCode && !coupon && (
+        <p className="mt-1 text-xs text-red-500">คูปอง &ldquo;{couponCode}&rdquo; ใช้ไม่ได้ (หมดอายุ/เต็มโควตา/ไม่มีอยู่)</p>
+      )}
+      {coupon && (
+        <p className="mt-1 text-xs text-brand-dark">
+          ✓ ใช้คูปอง <b>{coupon.code}</b> — ลด {coupon.percent}% แล้ว
+        </p>
+      )}
+
+      <form action={pay} className="mt-4 card p-5">
         <h2 className="text-sm font-medium text-slate-700">ต่ออายุสมาชิก</h2>
 
         <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
@@ -124,6 +155,9 @@ export default async function Membership({
         <div className="mt-4">
           <PackagePicker packages={pickerPackages} />
         </div>
+
+        {/* คูปองที่ใช้อยู่ → ส่งไปกับฟอร์มจ่าย (payAction ตรวจซ้ำ ไม่เชื่อค่าจาก client) */}
+        {coupon && <input type="hidden" name="coupon" value={coupon.code} />}
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <SlipUpload />
