@@ -9,12 +9,15 @@ import {
   getRelatedListings,
   getCategories,
   getSellers,
+  getFavoriteIds,
+  bumpView,
 } from "@/lib/data";
-import { formatPrice, formatStock, timeAgo } from "@/lib/format";
-import { getCurrentSeller } from "@/lib/auth";
+import { formatPrice, formatBaht, formatStock, timeAgo } from "@/lib/format";
+import { getCurrentSeller, getBuyerKey } from "@/lib/auth";
 import TrustBadge from "@/components/TrustBadge";
 import ReportButton from "@/components/ReportButton";
 import ListingCard from "@/components/ListingCard";
+import FavoriteButton from "@/components/FavoriteButton";
 import Gallery from "@/components/Gallery";
 
 export const dynamic = "force-dynamic";
@@ -53,13 +56,21 @@ export default async function ListingDetail({
   const activeCount = await getSellerActiveCount(seller.id);
 
   // สินค้าที่เกี่ยวข้อง — หมวดเดียวกัน/พื้นที่ใกล้กัน
-  const [related, allCats, allSellers] = await Promise.all([
+  const buyerKey = await getBuyerKey();
+  const [related, allCats, allSellers, favIds] = await Promise.all([
     getRelatedListings(listing, 6),
     getCategories(),
     getSellers(),
+    getFavoriteIds(buyerKey),
   ]);
   const relCat = new Map(allCats.map((c) => [c.id, c]));
   const relSeller = new Map(allSellers.map((s) => [s.id, s]));
+  const buyerLoggedIn = buyerKey !== null;
+  const favorited = favIds.has(listing.id);
+  const onSale = listing.salePrice != null && listing.salePrice < listing.price;
+
+  // นับยอดเข้าชม — เฉพาะคนที่ไม่ใช่เจ้าของ (กันร้านเปิดดูเองแล้วยอดพอง)
+  if (!isOwner) void bumpView(listing.id);
 
   return (
     <div>
@@ -80,9 +91,22 @@ export default async function ListingDetail({
             <ReportButton listingId={listing.id} />
           </div>
 
-          <div className="mt-2 text-2xl font-bold text-brand-dark">
-            {formatPrice(listing.price, listing.unit)}
-          </div>
+          {onSale ? (
+            <div className="mt-2 flex flex-wrap items-baseline gap-2">
+              <span className="text-2xl font-bold text-red-500">
+                {formatPrice(listing.salePrice!, listing.unit)}
+              </span>
+              <span className="text-base text-slate-400 line-through">{formatBaht(listing.price)}</span>
+              <span className="chip border-red-300 bg-red-500 text-[11px] font-bold text-white">
+                ลด {Math.round((1 - listing.salePrice! / listing.price) * 100)}%
+              </span>
+            </div>
+          ) : (
+            <div className="mt-2 text-2xl font-bold text-brand-dark">
+              {formatPrice(listing.price, listing.unit)}
+            </div>
+          )}
+          <div className="mt-2 text-xs text-slate-400">👁 {listing.viewCount} ครั้ง</div>
 
           <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
             <span className="chip border-slate-200 bg-slate-50 text-slate-600">
@@ -162,12 +186,20 @@ export default async function ListingDetail({
                 สินค้าหมดแล้ว — ทักถามร้านได้ว่าจะมีของเข้าอีกเมื่อไหร่
               </div>
             ) : (
-              <Link
-                href={`/listing/${listing.id}/order`}
-                className="btn-primary w-full py-3 text-base"
-              >
-                🛒 สั่งซื้อสินค้านี้
-              </Link>
+              <div className="flex gap-2">
+                <Link
+                  href={`/listing/${listing.id}/order`}
+                  className="btn-primary flex-1 py-3 text-base"
+                >
+                  🛒 สั่งซื้อสินค้านี้
+                </Link>
+                <FavoriteButton
+                  listingId={listing.id}
+                  initial={favorited}
+                  loggedIn={buyerLoggedIn}
+                  variant="inline"
+                />
+              </div>
             )}
             <p className="mt-2 rounded-lg bg-amber-50 p-2 text-center text-xs text-amber-700">
               🛡️ สินค้าอยู่ที่ <b>{listing.province}</b> — หากคุณอยู่คนละจังหวัด แนะนำเลือกผู้ขายที่รับ
@@ -205,6 +237,8 @@ export default async function ListingDetail({
                 categoryName={relCat.get(r.categoryId)?.name}
                 sellerVerified={Boolean(relSeller.get(r.sellerId)?.phoneVerified)}
                 companyVerified={Boolean(relSeller.get(r.sellerId)?.companyVerified)}
+                favorited={favIds.has(r.id)}
+                buyerLoggedIn={buyerLoggedIn}
               />
             ))}
           </div>

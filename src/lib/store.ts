@@ -27,6 +27,16 @@ interface DB {
   reports: Report[];
   adminLogs: AdminLog[];
   orders: Order[];
+  // รายการโปรด + คูปอง (migration 015 — demo path)
+  favorites?: { buyerKey: string; listingId: string }[];
+  coupons?: {
+    code: string;
+    percent: number;
+    maxUses: number | null;
+    usedCount: number;
+    active: boolean;
+    expiresAt: string | null;
+  }[];
   // analytics + rate-limit
   contactEvents: { listingId: string; key: string; at: number }[];
   counters: { listingsCreated: number; contactClicked: number; trialStarted: number; paymentSuccess: number };

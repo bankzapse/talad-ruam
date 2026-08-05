@@ -617,6 +617,8 @@ export async function createListing(input: NewListingInput): Promise<Listing> {
     flaggedKeywords: flag.matched,
     reviewNote: null,
     stock: input.stock ?? null,
+    salePrice: null,
+    viewCount: 0,
   };
   db.listings.unshift(listing);
   db.counters.listingsCreated += 1;
@@ -1587,4 +1589,207 @@ export async function countPendingOrders(sellerId: string): Promise<number> {
     return count ?? 0;
   }
   return db.orders.filter((o) => o.sellerId === sellerId && o.status === "pending").length;
+}
+
+// =============================================================================
+// รายการโปรด · สถิติ · คูปอง (migration 015)
+// ทุกฟังก์ชัน degrade ได้ถ้ายังไม่รัน migration (try/catch → ค่าว่าง) แอปไม่พัง
+// =============================================================================
+
+// ---- รายการโปรด ----
+export async function toggleFavorite(buyerKey: string, listingId: string): Promise<boolean> {
+  if (isSupabaseReady()) {
+    try {
+      const { data } = await sb()
+        .from("favorites")
+        .select("listing_id")
+        .eq("buyer_key", buyerKey)
+        .eq("listing_id", listingId)
+        .maybeSingle();
+      if (data) {
+        await sb().from("favorites").delete().eq("buyer_key", buyerKey).eq("listing_id", listingId);
+        return false;
+      }
+      await sb().from("favorites").insert({ buyer_key: buyerKey, listing_id: listingId });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  const set = (db.favorites ??= []);
+  const i = set.findIndex((f) => f.buyerKey === buyerKey && f.listingId === listingId);
+  if (i >= 0) {
+    set.splice(i, 1);
+    return false;
+  }
+  set.push({ buyerKey, listingId });
+  return true;
+}
+
+export async function getFavoriteIds(buyerKey: string | null): Promise<Set<string>> {
+  if (!buyerKey) return new Set();
+  if (isSupabaseReady()) {
+    try {
+      const { data } = await sb().from("favorites").select("listing_id").eq("buyer_key", buyerKey);
+      return new Set((data ?? []).map((r) => String(r.listing_id)));
+    } catch {
+      return new Set();
+    }
+  }
+  return new Set((db.favorites ?? []).filter((f) => f.buyerKey === buyerKey).map((f) => f.listingId));
+}
+
+export async function getFavoriteListings(buyerKey: string): Promise<Listing[]> {
+  const ids = await getFavoriteIds(buyerKey);
+  if (ids.size === 0) return [];
+  if (isSupabaseReady()) {
+    try {
+      const { data } = await sb().from("listings").select("*").in("id", [...ids]);
+      return (data ?? []).map((r) => rowToListing(r as Record<string, unknown>));
+    } catch {
+      return [];
+    }
+  }
+  return db.listings.filter((l) => ids.has(l.id));
+}
+
+// ---- สถิติ ----
+export async function bumpView(listingId: string): Promise<void> {
+  if (isSupabaseReady()) {
+    try {
+      await sb().rpc("bump_view", { p_listing: listingId });
+    } catch {
+      /* ยังไม่รัน migration 015 — ข้ามไป ไม่ให้กระทบการโหลดหน้า */
+    }
+    return;
+  }
+  const l = db.listings.find((x) => x.id === listingId);
+  if (l) l.viewCount = (l.viewCount ?? 0) + 1;
+}
+
+// ยอดขาย = ออร์เดอร์ที่ผ่านการยืนยันแล้ว (ยืนยัน/ส่ง/สำเร็จ) ต่อประกาศ
+export async function countSalesByListing(sellerId: string): Promise<Record<string, number>> {
+  const done = ["confirmed", "shipped", "completed"];
+  const out: Record<string, number> = {};
+  if (isSupabaseReady()) {
+    const { data } = await sb()
+      .from("orders")
+      .select("listing_id,status,qty")
+      .eq("seller_id", sellerId)
+      .in("status", done);
+    for (const o of data ?? []) {
+      const id = String((o as Record<string, unknown>).listing_id);
+      out[id] = (out[id] ?? 0) + Number((o as Record<string, unknown>).qty ?? 1);
+    }
+    return out;
+  }
+  for (const o of db.orders) {
+    if (o.sellerId === sellerId && o.listingId && done.includes(o.status)) {
+      out[o.listingId] = (out[o.listingId] ?? 0) + o.qty;
+    }
+  }
+  return out;
+}
+
+// ---- คูปองส่วนลดค่าสมาชิก ----
+export interface Coupon {
+  code: string;
+  percent: number;
+  maxUses: number | null;
+  usedCount: number;
+  active: boolean;
+  expiresAt: string | null;
+}
+
+function rowToCoupon(r: Record<string, unknown>): Coupon {
+  return {
+    code: String(r.code),
+    percent: Number(r.percent),
+    maxUses: r.max_uses === null || r.max_uses === undefined ? null : Number(r.max_uses),
+    usedCount: Number(r.used_count ?? 0),
+    active: Boolean(r.active),
+    expiresAt: (r.expires_at as string) ?? null,
+  };
+}
+
+// หาคูปองที่ "ใช้ได้จริงตอนนี้" (active + ไม่หมดอายุ + ยังไม่เต็มโควตา)
+export async function getUsableCoupon(code: string): Promise<Coupon | null> {
+  const c = code.trim().toUpperCase();
+  if (!c) return null;
+  let coupon: Coupon | null = null;
+  if (isSupabaseReady()) {
+    try {
+      const { data } = await sb().from("coupons").select("*").eq("code", c).maybeSingle();
+      coupon = data ? rowToCoupon(data as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  } else {
+    coupon = (db.coupons ?? []).find((x) => x.code === c) ?? null;
+  }
+  if (!coupon || !coupon.active) return null;
+  if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) return null;
+  if (coupon.maxUses !== null && coupon.usedCount >= coupon.maxUses) return null;
+  return coupon;
+}
+
+export async function redeemCoupon(code: string): Promise<void> {
+  const c = code.trim().toUpperCase();
+  if (isSupabaseReady()) {
+    try {
+      const cur = await getUsableCoupon(c);
+      if (cur) await sb().from("coupons").update({ used_count: cur.usedCount + 1 }).eq("code", c);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  const cp = (db.coupons ?? []).find((x) => x.code === c);
+  if (cp) cp.usedCount += 1;
+}
+
+export async function listCoupons(): Promise<Coupon[]> {
+  if (isSupabaseReady()) {
+    try {
+      const { data } = await sb().from("coupons").select("*").order("created_at", { ascending: false });
+      return (data ?? []).map((r) => rowToCoupon(r as Record<string, unknown>));
+    } catch {
+      return [];
+    }
+  }
+  return (db.coupons ?? []).slice();
+}
+
+export async function createCoupon(input: {
+  code: string;
+  percent: number;
+  maxUses: number | null;
+  expiresAt: string | null;
+}): Promise<{ ok: boolean; reason?: string }> {
+  const code = input.code.trim().toUpperCase();
+  if (!/^[A-Z0-9]{3,20}$/.test(code)) return { ok: false, reason: "code" };
+  if (input.percent < 1 || input.percent > 100) return { ok: false, reason: "percent" };
+  if (isSupabaseReady()) {
+    const { error } = await sb().from("coupons").insert({
+      code,
+      percent: input.percent,
+      max_uses: input.maxUses,
+      expires_at: input.expiresAt,
+    });
+    if (error) return { ok: false, reason: error.code === "23505" ? "dup" : "db" };
+    return { ok: true };
+  }
+  const list = (db.coupons ??= []);
+  if (list.some((x) => x.code === code)) return { ok: false, reason: "dup" };
+  list.push({ code, percent: input.percent, maxUses: input.maxUses, usedCount: 0, active: true, expiresAt: input.expiresAt });
+  return { ok: true };
+}
+
+export async function setCouponActive(code: string, active: boolean): Promise<void> {
+  if (isSupabaseReady()) {
+    await sb().from("coupons").update({ active }).eq("code", code);
+    return;
+  }
+  const cp = (db.coupons ?? []).find((x) => x.code === code);
+  if (cp) cp.active = active;
 }

@@ -124,6 +124,8 @@ export const LISTINGS: Listing[] = [
     flaggedKeywords: [],
     reviewNote: null,
     stock: null,
+    salePrice: null,
+    viewCount: 0,
   },
   {
     id: "l-2",
@@ -146,6 +148,8 @@ export const LISTINGS: Listing[] = [
     flaggedKeywords: [],
     reviewNote: null,
     stock: null,
+    salePrice: null,
+    viewCount: 0,
   },
   {
     id: "l-3",
@@ -168,6 +172,8 @@ export const LISTINGS: Listing[] = [
     flaggedKeywords: [],
     reviewNote: null,
     stock: null,
+    salePrice: null,
+    viewCount: 0,
   },
   {
     id: "l-4",
@@ -190,6 +196,8 @@ export const LISTINGS: Listing[] = [
     flaggedKeywords: [],
     reviewNote: null,
     stock: null,
+    salePrice: null,
+    viewCount: 0,
   },
   {
     id: "l-5",
@@ -212,6 +220,8 @@ export const LISTINGS: Listing[] = [
     flaggedKeywords: [],
     reviewNote: null,
     stock: null,
+    salePrice: null,
+    viewCount: 0,
   },
   {
     id: "l-6",
@@ -234,6 +244,8 @@ export const LISTINGS: Listing[] = [
     flaggedKeywords: [],
     reviewNote: null,
     stock: null,
+    salePrice: null,
+    viewCount: 0,
   },
   {
     id: "l-7",
@@ -256,6 +268,8 @@ export const LISTINGS: Listing[] = [
     flaggedKeywords: [],
     reviewNote: null,
     stock: null,
+    salePrice: null,
+    viewCount: 0,
   },
   {
     id: "l-8",
@@ -278,5 +292,7 @@ export const LISTINGS: Listing[] = [
     flaggedKeywords: [],
     reviewNote: null,
     stock: null,
+    salePrice: null,
+    viewCount: 0,
   },
 ];

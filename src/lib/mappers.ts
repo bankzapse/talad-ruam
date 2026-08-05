@@ -77,6 +77,10 @@ export function rowToListing(r: Record<string, unknown>): Listing {
     flaggedKeywords: (r.flagged_keywords as string[]) ?? [],
     reviewNote: (r.review_note as string) ?? null,
     stock: r.stock === null || r.stock === undefined ? null : Number(r.stock),
+    // คอลัมน์ใหม่ (migration 015) — undefined ถ้ายังไม่รัน migration → คืนค่าปลอดภัย
+    salePrice:
+      r.sale_price === null || r.sale_price === undefined ? null : Number(r.sale_price),
+    viewCount: Number(r.view_count ?? 0),
   };
 }
 

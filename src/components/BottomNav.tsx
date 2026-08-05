@@ -37,8 +37,8 @@ const IconShop = (
 const IconUser = (
   <svg viewBox="0 0 24 24" {...S}><circle cx="12" cy="8" r="3.5" /><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" /></svg>
 );
-const IconSearch = (
-  <svg viewBox="0 0 24 24" {...S}><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+const IconHeart = (
+  <svg viewBox="0 0 24 24" {...S}><path d="M12 20l-1.4-1.3C5.4 14.6 2.5 12 2.5 8.6 2.5 6 4.5 4 7 4c1.6 0 3.1.8 4 2 .9-1.2 2.4-2 4-2 2.5 0 4.5 2 4.5 4.6 0 3.4-2.9 6-8.1 10.7L12 20z" /></svg>
 );
 
 export default function BottomNav({
@@ -76,7 +76,7 @@ export default function BottomNav({
         ]
       : [
           { href: "/", label: "หน้าแรก", icon: IconHome },
-          { href: "/?sort=new#listings", label: "ค้นหา", icon: IconSearch },
+          { href: "/favorites", label: "โปรด", icon: IconHeart, match: "/favorites" },
           { href: "/orders", label: "คำสั่งซื้อ", icon: IconBox, match: "/orders" },
           // เป็นผู้ขายด้วย → ปุ่มสุดท้ายพากลับร้าน จะได้สลับโหมดได้จากแถบล่างเลย
           isSeller

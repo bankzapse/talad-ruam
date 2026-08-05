@@ -3,9 +3,10 @@ import Logo from "@/components/Logo";
 import Filters from "@/components/Filters";
 import ListingCard from "@/components/ListingCard";
 import CategorySidebar from "@/components/CategorySidebar";
-import { getCategories, getSellers, queryListings, countListings, PAGE_SIZE } from "@/lib/data";
+import { getCategories, getSellers, queryListings, countListings, getFavoriteIds, PAGE_SIZE } from "@/lib/data";
 import LoadMoreListings from "@/components/LoadMoreListings";
 import { getProvinces } from "@/lib/geo";
+import { getBuyerKey } from "@/lib/auth";
 import { TRIAL_DAYS } from "@/lib/packages";
 
 export const dynamic = "force-dynamic";
@@ -26,15 +27,18 @@ export default async function Home({
     sort: (sp.sort as "newest" | "price_asc" | "price_desc") || "newest",
   };
   // โหลดหน้าแรกจาก server แล้วที่เหลือค่อยกด "โหลดเพิ่ม" (ไม่ดึงทั้งหมดมาทีเดียว)
-  const [categories, sellers, listings, total] = await Promise.all([
+  const buyerKey = await getBuyerKey();
+  const [categories, sellers, listings, total, favIds] = await Promise.all([
     getCategories(),
     getSellers(),
     queryListings({ ...baseQuery, limit: PAGE_SIZE }),
     countListings(baseQuery),
+    getFavoriteIds(buyerKey),
   ]);
 
   const catMap = new Map(categories.map((c) => [c.id, c]));
   const sellerMap = new Map(sellers.map((s) => [s.id, s]));
+  const buyerLoggedIn = buyerKey !== null;
   const provinces = getProvinces();
   const filtering = Boolean(sp.category || sp.province || sp.q);
 
@@ -131,6 +135,8 @@ export default async function Home({
                     categoryName={catMap.get(l.categoryId)?.name}
                     sellerVerified={Boolean(sellerMap.get(l.sellerId)?.phoneVerified)}
                     companyVerified={Boolean(sellerMap.get(l.sellerId)?.companyVerified)}
+                    favorited={favIds.has(l.id)}
+                    buyerLoggedIn={buyerLoggedIn}
                   />
                 ))}
               </div>
@@ -145,6 +151,7 @@ export default async function Home({
                   sort: sp.sort,
                 }}
                 startOffset={listings.length}
+                buyerLoggedIn={buyerLoggedIn}
               />
             )}
           </div>

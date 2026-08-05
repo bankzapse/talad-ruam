@@ -150,6 +150,8 @@ export interface Listing {
   flaggedKeywords: string[]; // คำที่ติด blocklist → เข้าคิว admin
   reviewNote: string | null; // เหตุผลที่ทีมงานไม่อนุมัติ
   stock: number | null; // null = ไม่จำกัด · ตัวเลข = เหลือเท่านี้ หมดแล้วปิดประกาศเอง
+  salePrice: number | null; // ราคาลด (ร้านตั้งเอง) · null = ไม่ลด · ต้องต่ำกว่า price
+  viewCount: number; // ยอดเข้าชมประกาศ
 }
 
 export interface MembershipPackage {

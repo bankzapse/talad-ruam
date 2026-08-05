@@ -17,9 +17,11 @@ interface Row {
 export default function LoadMoreListings({
   query,
   startOffset,
+  buyerLoggedIn,
 }: {
   query: Record<string, string | undefined>;
   startOffset: number;
+  buyerLoggedIn?: boolean;
 }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [offset, setOffset] = useState(startOffset);
@@ -61,6 +63,7 @@ export default function LoadMoreListings({
               categoryName={r.categoryName}
               sellerVerified={r.sellerVerified}
               companyVerified={r.companyVerified}
+              buyerLoggedIn={buyerLoggedIn}
             />
           ))}
         </div>
