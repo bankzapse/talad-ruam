@@ -110,6 +110,19 @@ export default async function EditListing({
           </div>
 
           <div>
+            <label className="label">ราคาลด (ถ้ามี)</label>
+            <input
+              name="salePrice"
+              type="number"
+              min="0"
+              defaultValue={listing!.salePrice ?? ""}
+              className="input"
+              placeholder="เว้นว่าง = ไม่ลด"
+            />
+            <p className="mt-1 text-xs text-slate-400">ต้องต่ำกว่าราคาปกติ · เว้นว่างเพื่อเอาราคาลดออก</p>
+          </div>
+
+          <div>
             <label className="label">หมวด *</label>
             <select
               name="categoryId"

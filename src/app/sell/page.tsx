@@ -2,7 +2,7 @@ import Link from "next/link";
 import { signInUrl } from "@/lib/url";
 import { redirect } from "next/navigation";
 import { getCurrentSeller } from "@/lib/auth";
-import { getSellerListings, getCategories, countPendingOrders } from "@/lib/data";
+import { getSellerListings, getCategories, countPendingOrders, countSalesByListing } from "@/lib/data";
 import { formatPrice, formatStock, daysLeft } from "@/lib/format";
 import { LISTING_STATUS } from "@/lib/types";
 import { setListingStatusAction, submitListingAction, logout } from "@/app/actions";
@@ -28,11 +28,12 @@ export default async function SellHome({
   if (!seller) redirect(signInUrl({ next: "/sell" }));
   const sp = await searchParams;
 
-  const [listings, categories, pendingOrders, friend] = await Promise.all([
+  const [listings, categories, pendingOrders, friend, salesMap] = await Promise.all([
     getSellerListings(seller.id),
     getCategories(),
     countPendingOrders(seller.id),
     isFriendWithOA(seller.lineUserId),
+    countSalesByListing(seller.id),
   ]);
   const catMap = new Map(categories.map((c) => [c.id, c]));
   const dleft = daysLeft(seller.membershipExpiresAt);
@@ -213,6 +214,13 @@ export default async function SellHome({
                 <div className="text-xs text-slate-400">
                   {formatPrice(l.price, l.unit)} · 📍 {l.marketName || l.province}
                   {l.stock !== null && ` · ${formatStock(l.stock, l.unit)}`}
+                </div>
+                {/* สถิติต่อประกาศ — ยอดวิว + ยอดขาย (ออร์เดอร์ที่ยืนยันแล้ว) */}
+                <div className="mt-0.5 flex gap-3 text-xs text-slate-400">
+                  <span>👁 {l.viewCount} เข้าชม</span>
+                  {(salesMap[l.id] ?? 0) > 0 && (
+                    <span className="text-brand-dark">🛒 ขายแล้ว {salesMap[l.id]}</span>
+                  )}
                 </div>
                 {l.status === "draft" && l.reviewNote && (
                   <div className="mt-1 rounded bg-red-50 px-2 py-1 text-xs text-red-600">

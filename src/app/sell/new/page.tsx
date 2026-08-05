@@ -96,6 +96,14 @@ export default async function NewListing({
           </div>
 
           <div>
+            <label className="label">ราคาลด (ถ้ามี)</label>
+            <input name="salePrice" type="number" min="0" className="input" placeholder="เว้นว่าง = ไม่ลด" />
+            <p className="mt-1 text-xs text-slate-400">
+              ต้องต่ำกว่าราคาปกติ — ระบบจะโชว์ป้าย &ldquo;ลดราคา&rdquo; และขีดฆ่าราคาเดิมให้
+            </p>
+          </div>
+
+          <div>
             <label className="label">หมวด *</label>
             <select name="categoryId" required className="input" defaultValue="">
               <option value="" disabled>

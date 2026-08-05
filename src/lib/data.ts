@@ -541,6 +541,7 @@ export interface NewListingInput {
   images?: string[];
   deliveryMethod?: Listing["deliveryMethod"];
   stock?: number | null;
+  salePrice?: number | null;
 }
 
 export async function createListing(input: NewListingInput): Promise<Listing> {
@@ -565,6 +566,9 @@ export async function createListing(input: NewListingInput): Promise<Listing> {
       status,
       flagged_keywords: flag.matched,
       stock: input.stock ?? null,
+      // ใส่ sale_price เฉพาะเมื่อร้านตั้งราคาลด — ประกาศปกติไม่แตะคอลัมน์นี้
+      // (ยังไม่รัน migration 015 ก็ลงประกาศได้ตราบใดที่ไม่ตั้งราคาลด)
+      ...(input.salePrice != null ? { sale_price: input.salePrice } : {}),
     };
     let res = await sb()
       .from("listings")
@@ -617,7 +621,7 @@ export async function createListing(input: NewListingInput): Promise<Listing> {
     flaggedKeywords: flag.matched,
     reviewNote: null,
     stock: input.stock ?? null,
-    salePrice: null,
+    salePrice: input.salePrice ?? null,
     viewCount: 0,
   };
   db.listings.unshift(listing);
@@ -639,6 +643,7 @@ export interface EditListingInput {
   images: string[];
   deliveryMethod: Listing["deliveryMethod"];
   stock: number | null;
+  salePrice: number | null;
 }
 
 export async function updateListing(id: string, input: EditListingInput): Promise<void> {
@@ -664,6 +669,7 @@ export async function updateListing(id: string, input: EditListingInput): Promis
       delivery_method: input.deliveryMethod,
       flagged_keywords: flag.matched,
       stock: input.stock,
+      sale_price: input.salePrice, // null = เอาราคาลดออก
     };
     // แก้ประกาศที่อนุมัติแล้ว → กลับเข้าคิวตรวจใหม่ (ไม่งั้นแก้เป็นอะไรก็ได้หลังผ่านอนุมัติ)
     if (resubmit) {
@@ -673,7 +679,7 @@ export async function updateListing(id: string, input: EditListingInput): Promis
     const res = await sb().from("listings").update(patch).eq("id", id);
     if (res.error) {
       // เผื่อคอลัมน์ใหม่ยังไม่ถูก migrate → บันทึกส่วนที่เหลือ ไม่ให้ผู้ขายเห็น "บันทึกแล้ว" ทั้งที่ไม่ได้บันทึก
-      const { review_note: _n, delivery_method: _d, stock: _st, ...rest } = patch;
+      const { review_note: _n, delivery_method: _d, stock: _st, sale_price: _sp, ...rest } = patch;
       await sb().from("listings").update(rest).eq("id", id);
     }
     return;
@@ -694,6 +700,7 @@ export async function updateListing(id: string, input: EditListingInput): Promis
     images: input.images,
     deliveryMethod: input.deliveryMethod,
     stock: input.stock,
+    salePrice: input.salePrice,
     flaggedKeywords: flag.matched,
     ...(resubmit ? { status: "pending_review" as const, reviewNote: null } : {}),
   });

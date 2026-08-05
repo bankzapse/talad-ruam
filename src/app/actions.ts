@@ -146,6 +146,15 @@ function parseStock(raw: FormDataEntryValue | null): number | null {
   if (!Number.isFinite(n) || n < 0 || n > 1_000_000) return null;
   return Math.floor(n);
 }
+
+// ราคาลด: ใช้ได้ต่อเมื่อ > 0 และ "ต่ำกว่า" ราคาปกติเท่านั้น ไม่งั้นถือว่าไม่ลด (null)
+function parseSalePrice(raw: FormDataEntryValue | null, price: number): number | null {
+  const v = String(raw ?? "").trim();
+  if (!v) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || n >= price) return null;
+  return n;
+}
 export async function createListingAction(_sellerId: string, formData: FormData) {
   const seller = await getCurrentSeller();
   if (!seller || seller.blocked) redirect("/login");
@@ -194,6 +203,7 @@ export async function createListingAction(_sellerId: string, formData: FormData)
     images,
     deliveryMethod,
     stock: parseStock(formData.get("stock")),
+    salePrice: parseSalePrice(formData.get("salePrice"), price),
   });
   redirect("/sell?created=1");
 }
@@ -538,6 +548,7 @@ export async function updateListingAction(id: string, formData: FormData) {
     images,
     deliveryMethod,
     stock: parseStock(formData.get("stock")),
+    salePrice: parseSalePrice(formData.get("salePrice"), price),
   });
   redirect("/sell?saved=1");
 }
@@ -609,7 +620,11 @@ export async function createOrderAction(listingId: string, formData: FormData) {
     buyerPhone,
     address: shipping ? address : null,
     listingTitle: listing!.title,
-    price: listing!.price,
+    // ตั้งราคาลดไว้ → คิดราคาลด (ต้องต่ำกว่าราคาปกติจริง กันตั้งลดสูงกว่าเดิม)
+    price:
+      listing!.salePrice != null && listing!.salePrice < listing!.price
+        ? listing!.salePrice
+        : listing!.price,
     unit: listing!.unit,
     qty,
     note,
