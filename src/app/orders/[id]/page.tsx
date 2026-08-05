@@ -7,6 +7,7 @@ import { ORDER_STATUS, DELIVERY_METHODS, needsShipping, needsPrepay } from "@/li
 import type { Unit, OrderStatus } from "@/lib/types";
 import { cancelOwnOrderAction } from "@/app/actions";
 import { OA_ID, OA_ADD_FRIEND_URL } from "@/lib/line";
+import { trackingUrl, carrierName } from "@/lib/carriers";
 import SubmitButton from "@/components/SubmitButton";
 import { signInUrl } from "@/lib/url";
 
@@ -147,8 +148,20 @@ export default async function OrderDetail({
 
         {order.trackingNo && (
           <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700">
-            📦 เลขพัสดุ: <b className="font-mono">{order.trackingNo}</b>
-            {order.carrier && ` · ${order.carrier}`}
+            <div>
+              📦 {order.carrier ? `${carrierName(order.carrier)} · ` : ""}
+              เลขพัสดุ: <b className="font-mono">{order.trackingNo}</b>
+            </div>
+            {trackingUrl(order.carrier, order.trackingNo) && (
+              <a
+                href={trackingUrl(order.carrier, order.trackingNo)!}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2 inline-block rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+              >
+                ติดตามพัสดุ →
+              </a>
+            )}
           </div>
         )}
       </div>

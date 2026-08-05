@@ -59,6 +59,7 @@ import { notify } from "@/lib/notify";
 import { safeNext } from "@/lib/url";
 import { isLineLoginConfigured } from "@/lib/line-login";
 import { verifySlip } from "@/lib/slip";
+import { trackingUrl, carrierName } from "@/lib/carriers";
 import { provinceName, districtName, subdistrictName, isValidGeo } from "@/lib/geo";
 import { setAdminPassword, requireAdmin } from "@/lib/admin-auth";
 import { createSessionToken } from "@/lib/session";
@@ -688,11 +689,12 @@ export async function shipOrderAction(orderId: string, formData: FormData) {
     ...(order.status === "pending" ? { confirmedAt: new Date().toISOString() } : {}),
   });
 
+  const track = trackingUrl(carrier, trackingNo);
   await notify(
     "order_shipped",
     order.buyerKey,
     trackingNo
-      ? `📦 ร้าน ${seller.shopName ?? seller.displayName} จัดส่งสินค้าแล้ว\n${order.listingTitle}\nขนส่ง: ${carrier || "-"}\nเลขพัสดุ: ${trackingNo}`
+      ? `📦 ร้าน ${seller.shopName ?? seller.displayName} จัดส่งสินค้าแล้ว\n${order.listingTitle}\nขนส่ง: ${carrierName(carrier) || "-"}\nเลขพัสดุ: ${trackingNo}${track ? `\nติดตาม: ${track}` : ""}`
       : `📦 ร้าน ${seller.shopName ?? seller.displayName} เตรียมของให้แล้ว — นัดรับได้เลย\n${order.listingTitle}`,
     "ผู้ซื้อ"
   );

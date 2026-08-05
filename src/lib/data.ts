@@ -361,6 +361,22 @@ export async function getPackages(activeOnly = false): Promise<MembershipPackage
 // ---------- listings ----------
 export const PAGE_SIZE = 24;
 
+// แยกคำค้นหาให้ปลอดภัย + ค้นแบบหลายคำ
+//  - normalize: ตัดช่องว่างเกิน + lowercase
+//  - แยกเป็นคำ (ทุกคำต้องเจอ) เพื่อให้ "กุ้ง สด" เจอทั้งสองคำไม่ว่าเรียงยังไง
+//  - ตัดอักขระที่ใช้ฉีดตัวกรอง PostgREST (, ( ) % * . : \) ออกจากแต่ละคำ (audit #5)
+//  - จำกัดความยาว/จำนวนคำ กัน DoS ด้วยสตริงยักษ์
+function parseSearch(q: string | undefined | null): string[] {
+  if (!q) return [];
+  return q
+    .toLowerCase()
+    .slice(0, 80)
+    .split(/\s+/)
+    .map((t) => t.replace(/[,()%*.:\\]/g, "").trim())
+    .filter((t) => t.length >= 1)
+    .slice(0, 6);
+}
+
 export interface ListingQuery {
   categoryId?: string;
   province?: string;
@@ -387,7 +403,11 @@ export async function queryListings(opts: ListingQuery = {}): Promise<Listing[]>
     }
     if (opts.categoryId) q = q.eq("category_id", opts.categoryId);
     if (opts.province) q = q.eq("province", opts.province);
-    if (opts.q) q = q.or(`title.ilike.%${opts.q}%,description.ilike.%${opts.q}%`);
+    // ค้นหาแบบแยกคำ — ทุกคำต้องเจอ (ในชื่อ "หรือ" รายละเอียด) → พิมพ์ "กุ้ง สด" เจอทั้งคู่
+    // แต่ละ .or() ถูก AND เข้าด้วยกันใน PostgREST · escape กันฉีดตัวกรอง (audit #5)
+    for (const tok of parseSearch(opts.q)) {
+      q = q.or(`title.ilike.%${tok}%,description.ilike.%${tok}%`);
+    }
     if (opts.sort === "price_asc") q = q.order("price", { ascending: true });
     else if (opts.sort === "price_desc") q = q.order("price", { ascending: false });
     else q = q.order("created_at", { ascending: false });
@@ -417,11 +437,14 @@ export async function queryListings(opts: ListingQuery = {}): Promise<Listing[]>
   }
   if (opts.categoryId) rows = rows.filter((l) => l.categoryId === opts.categoryId);
   if (opts.province) rows = rows.filter((l) => l.province === opts.province);
-  if (opts.q) {
-    const qq = opts.q.toLowerCase().trim();
-    rows = rows.filter(
-      (l) => l.title.toLowerCase().includes(qq) || l.description.toLowerCase().includes(qq)
-    );
+  {
+    const toks = parseSearch(opts.q);
+    if (toks.length) {
+      rows = rows.filter((l) => {
+        const hay = `${l.title} ${l.description}`.toLowerCase();
+        return toks.every((t) => hay.includes(t)); // ทุกคำต้องเจอ
+      });
+    }
   }
   if (opts.sort === "price_asc") rows.sort((a, b) => a.price - b.price);
   else if (opts.sort === "price_desc") rows.sort((a, b) => b.price - a.price);

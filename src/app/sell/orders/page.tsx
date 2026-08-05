@@ -6,6 +6,7 @@ import { getSellerOrders } from "@/lib/data";
 import { formatPrice, timeAgo } from "@/lib/format";
 import { ORDER_STATUS, DELIVERY_METHODS, needsShipping, needsPrepay } from "@/lib/types";
 import type { Unit } from "@/lib/types";
+import { CARRIERS, trackingUrl, carrierName } from "@/lib/carriers";
 import {
   confirmOrderAction,
   shipOrderAction,
@@ -145,9 +146,21 @@ export default async function SellerOrders({
                 </div>
 
                 {o.trackingNo && (
-                  <div className="mt-2 rounded-lg border border-blue-200 bg-blue-50 p-2 text-sm text-blue-700">
-                    📦 {o.carrier ? `${o.carrier} · ` : ""}
-                    <b>{o.trackingNo}</b>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 p-2 text-sm text-blue-700">
+                    <span>
+                      📦 {o.carrier ? `${carrierName(o.carrier)} · ` : ""}
+                      <b>{o.trackingNo}</b>
+                    </span>
+                    {trackingUrl(o.carrier, o.trackingNo) && (
+                      <a
+                        href={trackingUrl(o.carrier, o.trackingNo)!}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="ml-auto rounded-md bg-blue-600 px-2 py-0.5 text-xs text-white hover:bg-blue-700"
+                      >
+                        ติดตามพัสดุ →
+                      </a>
+                    )}
                   </div>
                 )}
                 {o.status === "cancelled" && o.cancelReason && (
@@ -187,13 +200,16 @@ export default async function SellerOrders({
                       <form action={ship} className="flex flex-wrap items-end gap-2">
                         {shipping ? (
                           <>
-                            <div className="w-32">
+                            <div className="w-36">
                               <label className="label">ขนส่ง</label>
-                              <input
-                                name="carrier"
-                                className="input py-1 text-sm"
-                                placeholder="Flash, ไปรษณีย์"
-                              />
+                              <select name="carrier" className="input py-1 text-sm" defaultValue="">
+                                <option value="">เลือกขนส่ง</option>
+                                {CARRIERS.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.name}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
                             <div className="min-w-[9rem] flex-1">
                               <label className="label">เลขพัสดุ *</label>
