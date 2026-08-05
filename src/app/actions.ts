@@ -35,6 +35,7 @@ import {
   resubmitPaymentSlip,
   updatePaymentSettings,
   setSellerPhoneVerified,
+  getSellerByPhone,
   setSellerCompanyVerified,
   updateShopProfile,
   reviewShopVerification,
@@ -56,7 +57,7 @@ import {
   updateSystemSettings,
   updateNotifySettings,
 } from "@/lib/data";
-import { isValidThaiMobile, normalizePhone, verifyOtp } from "@/lib/otp";
+import { isValidThaiMobile, normalizePhone, verifyOtp, sendOtp } from "@/lib/otp";
 import type { Unit, DeliveryMethod } from "@/lib/types";
 import { needsShipping } from "@/lib/types";
 import { notify } from "@/lib/notify";
@@ -308,6 +309,29 @@ export async function revokeVerificationAction(sellerId: string, formData: FormD
 }
 
 // ---------- ยืนยันเบอร์ (OTP) ----------
+// ขั้นที่ 1: ขอรหัส OTP → ส่ง SMS ไปที่เบอร์
+export async function sendOtpAction(formData: FormData) {
+  const seller = await getCurrentSeller();
+  if (!seller) redirect("/login");
+  const phone = normalizePhone(String(formData.get("phone") || ""));
+  if (!isValidThaiMobile(phone)) redirect("/sell/verify-phone?error=invalid");
+
+  // เบอร์ซ้ำกับร้านอื่น → บอกตั้งแต่ก่อนส่ง ไม่เปลืองค่า SMS
+  const owner = await getSellerByPhone(phone);
+  if (owner && owner.id !== seller!.id) redirect("/sell/verify-phone?error=taken");
+
+  const res = await sendOtp(phone);
+  const p = new URLSearchParams({ phone });
+  if (res.ok) {
+    p.set("sent", "1");
+    if (res.devMode && res.devCode) p.set("dev", res.devCode); // โหมด dev โชว์รหัสบนจอ
+  } else {
+    p.set("error", res.reason);
+  }
+  redirect(`/sell/verify-phone?${p}`);
+}
+
+// ขั้นที่ 2: ยืนยันรหัสที่ผู้ใช้กรอก
 export async function verifyPhoneAction(formData: FormData) {
   const seller = await getCurrentSeller();
   if (!seller) redirect("/login");
@@ -315,8 +339,8 @@ export async function verifyPhoneAction(formData: FormData) {
   const code = String(formData.get("code") || "");
   if (!isValidThaiMobile(phone)) redirect("/sell/verify-phone?error=invalid");
 
-  const ok = await verifyOtp(phone, code); // dev-mode = ผ่าน, provider = ตรวจจริง
-  if (!ok) redirect("/sell/verify-phone?error=code");
+  const ok = await verifyOtp(phone, code);
+  if (!ok) redirect(`/sell/verify-phone?error=code&phone=${phone}&sent=1`);
 
   const res = await setSellerPhoneVerified(seller!.id, phone);
   if (!res.ok) {

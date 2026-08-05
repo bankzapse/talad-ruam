@@ -37,6 +37,16 @@ interface DB {
     active: boolean;
     expiresAt: string | null;
   }[];
+  // OTP (migration 016 — demo path)
+  otp?: {
+    phone: string;
+    codeHash: string;
+    expiresAt: string;
+    attempts: number;
+    lastSentAt: string;
+    sendCount: number;
+    windowStart: string;
+  }[];
   // analytics + rate-limit
   contactEvents: { listingId: string; key: string; at: number }[];
   counters: { listingsCreated: number; contactClicked: number; trialStarted: number; paymentSuccess: number };

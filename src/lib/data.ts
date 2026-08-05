@@ -1800,3 +1800,73 @@ export async function setCouponActive(code: string, active: boolean): Promise<vo
   const cp = (db.coupons ?? []).find((x) => x.code === code);
   if (cp) cp.active = active;
 }
+
+// =============================================================================
+// OTP storage (migration 016) — เก็บแฮชรหัส + คุม rate limit / attempts
+// =============================================================================
+export interface OtpRow {
+  phone: string;
+  codeHash: string;
+  expiresAt: string;
+  attempts: number;
+  lastSentAt: string;
+  sendCount: number;
+  windowStart: string;
+}
+
+function rowToOtp(r: Record<string, unknown>): OtpRow {
+  return {
+    phone: String(r.phone),
+    codeHash: String(r.code_hash),
+    expiresAt: String(r.expires_at),
+    attempts: Number(r.attempts ?? 0),
+    lastSentAt: String(r.last_sent_at),
+    sendCount: Number(r.send_count ?? 0),
+    windowStart: String(r.window_start),
+  };
+}
+
+export async function getOtpRow(phone: string): Promise<OtpRow | null> {
+  if (isSupabaseReady()) {
+    const { data } = await sb().from("otp_codes").select("*").eq("phone", phone).maybeSingle();
+    return data ? rowToOtp(data as Record<string, unknown>) : null;
+  }
+  return (db.otp ?? []).find((o) => o.phone === phone) ?? null;
+}
+
+export async function saveOtpRow(row: OtpRow): Promise<void> {
+  if (isSupabaseReady()) {
+    await sb().from("otp_codes").upsert({
+      phone: row.phone,
+      code_hash: row.codeHash,
+      expires_at: row.expiresAt,
+      attempts: row.attempts,
+      last_sent_at: row.lastSentAt,
+      send_count: row.sendCount,
+      window_start: row.windowStart,
+    });
+    return;
+  }
+  const list = (db.otp ??= []);
+  const i = list.findIndex((o) => o.phone === row.phone);
+  if (i >= 0) list[i] = row;
+  else list.push(row);
+}
+
+export async function bumpOtpAttempt(phone: string): Promise<void> {
+  if (isSupabaseReady()) {
+    const cur = await getOtpRow(phone);
+    if (cur) await sb().from("otp_codes").update({ attempts: cur.attempts + 1 }).eq("phone", phone);
+    return;
+  }
+  const r = (db.otp ?? []).find((o) => o.phone === phone);
+  if (r) r.attempts += 1;
+}
+
+export async function clearOtp(phone: string): Promise<void> {
+  if (isSupabaseReady()) {
+    await sb().from("otp_codes").delete().eq("phone", phone);
+    return;
+  }
+  if (db.otp) db.otp = db.otp.filter((o) => o.phone !== phone);
+}
