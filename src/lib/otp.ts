@@ -24,7 +24,8 @@ const MAX_SENDS_PER_HOUR = 5;
 const MAX_ATTEMPTS = 5;
 
 export function isOtpConfigured(): boolean {
-  return Boolean(process.env.OTP_API_KEY && process.env.OTP_SENDER && process.env.OTP_ENDPOINT);
+  // endpoint มีค่าเริ่มต้นต่อ provider แล้ว → ต้องการแค่ key + sender
+  return Boolean(process.env.OTP_API_KEY && process.env.OTP_SENDER);
 }
 
 export function normalizePhone(raw: string): string {
@@ -43,44 +44,80 @@ function hashCode(phone: string, code: string): string {
   return createHmac("sha256", secret()).update(`${phone}.${code}`).digest("hex");
 }
 
-// เบอร์ 0xx → 66xx สำหรับ provider (ปรับได้ถ้า SMSOK ต้องการ 0 นำหน้า — ตั้ง OTP_PHONE_LOCAL=1)
+// เบอร์ 0xx → 66xx (บาง provider ต้องการรูปสากล) — SMSOK ใช้ 0 นำหน้า
 function providerPhone(phone: string): string {
   const n = normalizePhone(phone);
   if (process.env.OTP_PHONE_LOCAL === "1") return n;
   return n.startsWith("0") ? `66${n.slice(1)}` : n;
 }
 
-// ส่ง SMS ผ่าน provider — โครงยืดหยุ่น ปรับ field/auth ได้ผ่าน env โดยไม่ต้องแก้โค้ด
-async function sendSms(phone: string, message: string): Promise<boolean> {
-  const endpoint = process.env.OTP_ENDPOINT!;
+// ---- SMSOK (api.smsok.co) ----
+// POST /s · Authorization: Basic base64(key + ":") · destinations เป็น array · เบอร์ 0 นำหน้า
+async function sendSmsok(phone: string, message: string): Promise<boolean> {
+  const endpoint = process.env.OTP_ENDPOINT || "https://api.smsok.co/s";
+  const key = process.env.OTP_API_KEY!;
+  const sender = process.env.OTP_SENDER!;
+  const basic = Buffer.from(`${key}:`).toString("base64");
+
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        authorization: `Basic ${basic}`,
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({
+        sender,
+        text: message,
+        destinations: [{ destination: normalizePhone(phone) }], // SMSOK ใช้ 0 นำหน้า
+      }),
+    });
+    if (!res.ok) {
+      console.warn(`[otp] smsok ส่งไม่สำเร็จ HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.warn("[otp] smsok error:", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
+// ---- generic (เผื่อ provider อื่น) — ปรับ field/auth ผ่าน env ----
+async function sendGeneric(phone: string, message: string): Promise<boolean> {
+  const endpoint = process.env.OTP_ENDPOINT;
+  if (!endpoint) return false;
   const key = process.env.OTP_API_KEY!;
   const sender = process.env.OTP_SENDER!;
   const auth = (process.env.OTP_AUTH || "bearer").toLowerCase();
-
   const fTo = process.env.OTP_FIELD_TO || "to";
   const fMsg = process.env.OTP_FIELD_MSG || "message";
   const fFrom = process.env.OTP_FIELD_FROM || "sender";
 
   const headers: Record<string, string> = { "content-type": "application/json" };
-  const body: Record<string, string> = {
-    [fTo]: providerPhone(phone),
-    [fMsg]: message,
-    [fFrom]: sender,
-  };
+  const body: Record<string, string> = { [fTo]: providerPhone(phone), [fMsg]: message, [fFrom]: sender };
   if (auth === "apikey") body.api_key = key;
+  else if (auth === "basic") headers.authorization = `Basic ${Buffer.from(`${key}:`).toString("base64")}`;
   else headers.authorization = `Bearer ${key}`;
 
   try {
     const res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
     if (!res.ok) {
-      console.warn(`[otp] ส่ง SMS ไม่สำเร็จ HTTP ${res.status}`);
+      console.warn(`[otp] ส่งไม่สำเร็จ HTTP ${res.status}`);
       return false;
     }
     return true;
   } catch (e) {
-    console.warn("[otp] ส่ง SMS error:", e instanceof Error ? e.message : e);
+    console.warn("[otp] error:", e instanceof Error ? e.message : e);
     return false;
   }
+}
+
+// เลือก provider — ค่าเริ่มต้น smsok (ตั้ง OTP_PROVIDER=generic เพื่อใช้เจ้าอื่น)
+async function sendSms(phone: string, message: string): Promise<boolean> {
+  const provider = (process.env.OTP_PROVIDER || "smsok").toLowerCase();
+  return provider === "generic" ? sendGeneric(phone, message) : sendSmsok(phone, message);
 }
 
 export type SendResult =
