@@ -8,8 +8,7 @@ type Pkg = {
   price: number;
   salePrice?: number; // ราคาหลังหักคูปอง (ถ้ามี)
   days: number;
-  amount: string; // ยอดที่ต้องโอน (รวมเลขลงท้าย) เช่น "99.37"
-  ss: string; // เลขลงท้าย 2 หลัก
+  amount: string; // ยอดที่ต้องโอน (จำนวนเต็ม) เช่น "99.00"
   qr: string | null; // PromptPay QR (data URL) ต่อยอดนั้น
 };
 
@@ -68,10 +67,9 @@ export default function PackagePicker({
             />
           )}
           <div className="text-center sm:text-left">
-            <div className="text-xs text-slate-500">ยอดที่ต้องโอน (โอนให้ตรงเป๊ะ)</div>
-            <div className="text-2xl font-extrabold text-brand-dark">{selected.amount} บาท</div>
-            <div className="text-xs text-amber-600">
-              ⚠️ เลขลงท้าย <b>.{selected.ss}</b> คือรหัสยืนยันอัตโนมัติ — อย่าปัดเศษ
+            <div className="text-xs text-slate-500">ยอดที่ต้องโอน</div>
+            <div className="text-2xl font-extrabold text-brand-dark">
+              {Math.round(Number(selected.amount))} บาท
             </div>
             {selected.qr && (
               <div className="mt-1 text-[11px] text-slate-400">

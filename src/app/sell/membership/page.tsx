@@ -38,22 +38,19 @@ export default async function Membership({
   const dleft = daysLeft(seller.membershipExpiresAt);
   const pay = payAction.bind(null, seller.id);
 
-  // เลขลงท้าย (สตางค์) เป็นรหัสอ้างอิง + สร้าง PromptPay QR ต่อยอด (ถ้าตั้ง PromptPay ID)
-  const satang = 1 + Math.floor(Math.random() * 99);
-  const ss = String(satang).padStart(2, "0");
+  // ยอดโอนเป็นจำนวนเต็ม ไม่มีเศษสตางค์ (โอนง่าย เลขสวย)
+  // การจับคู่สลิป/กันใช้ซ้ำ อาศัยบัญชีผู้รับ + transRef ตอนตรวจสลิปอัตโนมัติแทน
   const pickerPackages = await Promise.all(
     packages.map(async (p) => {
       const effective = discPrice(p.price);
-      const total = effective + satang / 100;
       return {
         id: p.id,
         name: p.name,
         price: p.price,
         salePrice: coupon ? effective : undefined,
         days: p.days,
-        amount: total.toFixed(2),
-        ss,
-        qr: bank.promptpayId ? await promptPayQrDataUrl(bank.promptpayId, total) : null,
+        amount: effective.toFixed(2),
+        qr: bank.promptpayId ? await promptPayQrDataUrl(bank.promptpayId, effective) : null,
       };
     })
   );
