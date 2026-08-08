@@ -22,6 +22,11 @@ import {
   getUsableCoupon,
   createCoupon,
   setCouponActive,
+  deleteCoupon,
+  getAllOrders,
+  adminCancelOrder,
+  reversePayment,
+  adminClearSellerPhone,
   rejectPayment,
   adjustExpiry,
   setSellerBlocked,
@@ -534,6 +539,40 @@ export async function toggleCouponAction(code: string, active: boolean) {
   await requireAdmin();
   await setCouponActive(code, active);
   redirect("/admin/coupons");
+}
+
+export async function deleteCouponAction(code: string) {
+  await requireAdmin();
+  await deleteCoupon(code);
+  redirect("/admin/coupons");
+}
+
+// ---------- admin: ออร์เดอร์ ----------
+export async function adminCancelOrderAction(orderId: string, formData: FormData) {
+  await requireAdmin();
+  const reason = String(formData.get("reason") || "").trim().slice(0, 200);
+  const order = await adminCancelOrder(orderId, reason);
+  // แจ้งทั้งผู้ซื้อและร้าน (best-effort)
+  if (order) {
+    const shop = await getSeller(order.sellerId);
+    await notify("order_cancelled", order.buyerKey, `❌ คำสั่งซื้อ "${order.listingTitle}" ถูกยกเลิกโดยทีมงาน${reason ? `\nเหตุผล: ${reason}` : ""}`, "ผู้ซื้อ");
+    if (shop?.lineUserId) await notify("order_cancelled", shop.lineUserId, `❌ คำสั่งซื้อ "${order.listingTitle}" ถูกยกเลิกโดยทีมงาน${reason ? `\nเหตุผล: ${reason}` : ""}`, "ร้าน");
+  }
+  redirect("/admin/orders");
+}
+
+// ---------- admin: ย้อน/ล้าง ----------
+export async function reversePaymentAction(paymentId: string, formData: FormData) {
+  await requireAdmin();
+  const note = String(formData.get("note") || "").trim().slice(0, 200);
+  await reversePayment(paymentId, note);
+  redirect("/admin/payments");
+}
+
+export async function clearSellerPhoneAction(sellerId: string) {
+  await requireAdmin();
+  await adminClearSellerPhone(sellerId);
+  redirect("/admin");
 }
 
 export async function saveAdminPasswordAction(formData: FormData) {

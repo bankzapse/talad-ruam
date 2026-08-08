@@ -1964,3 +1964,78 @@ export async function purgeExpiredOtp(): Promise<void> {
     db.otp = db.otp.filter((o) => Date.parse(o.expiresAt) >= cut);
   }
 }
+
+// ---- admin: ดูออร์เดอร์ทั้งหมด (audit — ไม่มีหน้านี้มาก่อน) ----
+export async function getAllOrders(limit = 200): Promise<Order[]> {
+  if (isSupabaseReady()) {
+    const { data } = await sb()
+      .from("orders")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    return (data ?? []).map(rowToOrder);
+  }
+  return db.orders.slice(0, limit);
+}
+
+// admin สั่งยกเลิกออร์เดอร์ได้ทุกสถานะ (ปลดออร์เดอร์ค้างตอนร้านถูกระงับ ฯลฯ)
+// คืนสต็อกถ้าเคยตัดไปแล้ว (ยืนยัน/ส่ง) — pending ยังไม่ตัด ไม่ต้องคืน
+export async function adminCancelOrder(orderId: string, reason: string): Promise<Order | null> {
+  const order = await getOrder(orderId);
+  if (!order) return null;
+  if (order.status !== "pending" && order.status !== "cancelled" && order.status !== "completed") {
+    await restoreStock(order.listingId, order.qty);
+  }
+  await updateOrder(orderId, { status: "cancelled", cancelReason: reason || "ยกเลิกโดยทีมงาน" });
+  await logAdmin("ยกเลิกออร์เดอร์", `${order.listingTitle} • ${reason || "-"}`);
+  return order;
+}
+
+// admin ย้อนการยืนยันจ่ายเงิน — set rejected + หักวันสมาชิกที่เคยเพิ่มคืน
+export async function reversePayment(paymentId: string, note: string): Promise<boolean> {
+  if (isSupabaseReady()) {
+    const { data: pay } = await sb().from("payments").select("*").eq("id", paymentId).maybeSingle();
+    if (!pay || pay.status !== "verified") return false;
+    const pkg = (await getPackages()).find((p) => p.id === pay.package_id);
+    const seller = await getSeller(pay.seller_id);
+    if (pkg && seller?.membershipExpiresAt) {
+      const back = new Date(seller.membershipExpiresAt);
+      back.setDate(back.getDate() - pkg.days);
+      await sb().from("sellers").update({ membership_expires_at: back.toISOString() }).eq("id", seller.id);
+    }
+    await sb().from("payments").update({ status: "rejected", note: note || "ย้อนโดยทีมงาน" }).eq("id", paymentId);
+    await logAdmin("ย้อนการยืนยันจ่าย", `${seller?.displayName ?? pay.seller_id} • ${note || "-"}`);
+    return true;
+  }
+  const pay = db.payments.find((p) => p.id === paymentId);
+  if (!pay || pay.status !== "verified") return false;
+  const pkg = db.packages.find((p) => p.id === pay.packageId);
+  const seller = db.sellers.find((s) => s.id === pay.sellerId);
+  if (pkg && seller?.membershipExpiresAt) {
+    const back = new Date(seller.membershipExpiresAt);
+    back.setDate(back.getDate() - pkg.days);
+    seller.membershipExpiresAt = back.toISOString();
+  }
+  pay.status = "rejected";
+  return true;
+}
+
+// admin ล้างเบอร์ของร้าน — ใช้ตอนเบอร์ถูกรีไซเคิล/ติด phone_taken (audit)
+export async function adminClearSellerPhone(sellerId: string): Promise<void> {
+  if (isSupabaseReady()) {
+    await sb().from("sellers").update({ phone: null, phone_verified: false }).eq("id", sellerId);
+    await logAdmin("ล้างเบอร์ร้าน", sellerId);
+    return;
+  }
+  const s = db.sellers.find((x) => x.id === sellerId);
+  if (s) { s.phone = null; s.phoneVerified = false; }
+}
+
+// admin ลบคูปอง
+export async function deleteCoupon(code: string): Promise<void> {
+  if (isSupabaseReady()) {
+    await sb().from("coupons").delete().eq("code", code);
+    return;
+  }
+  if (db.coupons) db.coupons = db.coupons.filter((c) => c.code !== code);
+}

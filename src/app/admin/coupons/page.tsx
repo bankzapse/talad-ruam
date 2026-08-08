@@ -1,6 +1,6 @@
 import AdminNav from "@/components/AdminNav";
 import { listCoupons } from "@/lib/data";
-import { createCouponAction, toggleCouponAction } from "@/app/actions";
+import { createCouponAction, toggleCouponAction, deleteCouponAction } from "@/app/actions";
 import SubmitButton from "@/components/SubmitButton";
 
 export const dynamic = "force-dynamic";
@@ -74,6 +74,7 @@ export default async function AdminCoupons({
         )}
         {coupons.map((c) => {
           const toggle = toggleCouponAction.bind(null, c.code, !c.active);
+          const del = deleteCouponAction.bind(null, c.code);
           const expired = c.expiresAt && new Date(c.expiresAt).getTime() < Date.now();
           const full = c.maxUses !== null && c.usedCount >= c.maxUses;
           return (
@@ -103,6 +104,13 @@ export default async function AdminCoupons({
                     {c.active ? "ปิด" : "เปิด"}
                   </SubmitButton>
                 </form>
+                {c.usedCount === 0 && (
+                  <form action={del}>
+                    <SubmitButton className="px-2 py-1 text-xs text-red-500 hover:text-red-700">
+                      ลบ
+                    </SubmitButton>
+                  </form>
+                )}
               </div>
             </div>
           );

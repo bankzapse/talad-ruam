@@ -6,6 +6,7 @@ import {
   verifyPaymentAction,
   rejectPaymentAction,
   adjustExpiryAction,
+  reversePaymentAction,
 } from "@/app/actions";
 import SubmitButton from "@/components/SubmitButton";
 
@@ -51,6 +52,7 @@ export default async function Payments() {
             const st = STATUS[p.status];
             const verify = verifyPaymentAction.bind(null, p.id);
             const reject = rejectPaymentAction.bind(null, p.id);
+            const reverse = reversePaymentAction.bind(null, p.id);
             return (
               <div key={p.id} className="card flex flex-wrap items-center gap-3 p-3">
                 <div className="min-w-0 flex-1">
@@ -85,6 +87,15 @@ export default async function Payments() {
                       <SubmitButton className="btn-outline px-3 py-1 text-xs">ปฏิเสธ</SubmitButton>
                     </form>
                   </div>
+                )}
+                {/* ยกเลิกที่ยืนยันไปแล้ว (กดผิด/ยอดไม่ตรงภายหลัง) → ถอนวันสมาชิกที่เพิ่งเติมคืน */}
+                {p.status === "verified" && (
+                  <form action={reverse} className="flex w-full items-center gap-1 border-t border-slate-100 pt-2">
+                    <input name="note" placeholder="เหตุผลที่ถอน (เก็บ log)" className="input flex-1 py-1 text-xs" />
+                    <SubmitButton className="px-2.5 py-1 text-xs text-red-500 hover:text-red-700">
+                      ถอนการยืนยัน
+                    </SubmitButton>
+                  </form>
                 )}
               </div>
             );

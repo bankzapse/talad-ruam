@@ -12,6 +12,7 @@ export default async function AdminNav({ active }: { active: string }) {
     { key: "moderation", href: "/admin/moderation", label: `คิวตรวจ${queue ? ` (${queue})` : ""}` },
     { key: "categories", href: "/admin/categories", label: "ประเภทสินค้า" },
     { key: "verify", href: "/admin/verify", label: `อนุมัติร้าน${pendingVerify ? ` (${pendingVerify})` : ""}` },
+    { key: "orders", href: "/admin/orders", label: "คำสั่งซื้อ" },
     { key: "payments", href: "/admin/payments", label: `การชำระเงิน${pendingPay ? ` (${pendingPay})` : ""}` },
     { key: "reports", href: "/admin/reports", label: "สรุปรายได้" },
     { key: "packages", href: "/admin/packages", label: "แพ็กสมาชิก" },

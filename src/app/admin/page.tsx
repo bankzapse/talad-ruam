@@ -1,7 +1,7 @@
 import AdminNav from "@/components/AdminNav";
 import { getAnalytics, getSellers, getAdminLogs } from "@/lib/data";
 import { formatBaht, daysLeft, timeAgo } from "@/lib/format";
-import { toggleBlockAction, toggleCompanyVerifyAction } from "@/app/actions";
+import { toggleBlockAction, toggleCompanyVerifyAction, clearSellerPhoneAction } from "@/app/actions";
 import SubmitButton from "@/components/SubmitButton";
 
 export const dynamic = "force-dynamic";
@@ -16,12 +16,27 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   );
 }
 
-export default async function AdminHome() {
-  const [a, sellers, logs] = await Promise.all([
+export default async function AdminHome({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const sp = await searchParams;
+  const [a, allSellers, logs] = await Promise.all([
     getAnalytics(),
     getSellers(),
     getAdminLogs(),
   ]);
+
+  // ค้นหาผู้ขายด้วยชื่อ / ชื่อร้าน / เบอร์ (ฝั่ง server, ไม่ใช้ JS ฝั่ง client)
+  const q = (sp.q ?? "").trim().toLowerCase();
+  const sellers = q
+    ? allSellers.filter((s) =>
+        [s.displayName, s.shopName, s.phone]
+          .filter(Boolean)
+          .some((v) => v!.toLowerCase().includes(q))
+      )
+    : allSellers;
 
   return (
     <div>
@@ -44,12 +59,32 @@ export default async function AdminHome() {
 
       <div className="mt-6 grid gap-5 md:grid-cols-2">
         <div>
-          <h2 className="mb-2 text-sm font-medium text-slate-500">ผู้ขาย</h2>
+          <h2 className="mb-2 text-sm font-medium text-slate-500">
+            ผู้ขาย {q && `· ค้นหา “${sp.q}” (${sellers.length})`}
+          </h2>
+          <form method="get" className="mb-2 flex gap-1">
+            <input
+              name="q"
+              defaultValue={sp.q ?? ""}
+              placeholder="ค้นหาชื่อร้าน / ชื่อ / เบอร์"
+              className="input flex-1 py-1.5 text-sm"
+            />
+            <button className="btn-outline px-3 py-1.5 text-sm">ค้นหา</button>
+            {q && (
+              <a href="/admin" className="btn-outline px-3 py-1.5 text-sm">
+                ล้าง
+              </a>
+            )}
+          </form>
           <div className="space-y-2">
+            {sellers.length === 0 && (
+              <div className="card p-6 text-center text-sm text-slate-400">ไม่พบผู้ขาย</div>
+            )}
             {sellers.map((s) => {
               const dleft = daysLeft(s.membershipExpiresAt);
               const toggle = toggleBlockAction.bind(null, s.id, !s.blocked, "/admin");
               const toggleVerify = toggleCompanyVerifyAction.bind(null, s.id, !s.companyVerified);
+              const clearPhone = clearSellerPhoneAction.bind(null, s.id);
               return (
                 <div key={s.id} className="card flex items-center gap-2 p-3">
                   <div className="min-w-0 flex-1">
@@ -81,6 +116,14 @@ export default async function AdminHome() {
                       {s.blocked ? "ปลดแบน" : "แบน"}
                     </SubmitButton>
                   </form>
+                  {/* ล้างเบอร์ยืนยัน — ปลดล็อกเคสผู้ขายเปลี่ยนเบอร์ / กรอกผิด (เบอร์เดิมกลับไปใช้ได้) */}
+                  {s.phone && (
+                    <form action={clearPhone}>
+                      <SubmitButton className="px-1.5 py-1 text-xs text-slate-400 hover:text-red-600" pendingText="…">
+                        ล้างเบอร์
+                      </SubmitButton>
+                    </form>
+                  )}
                 </div>
               );
             })}
