@@ -98,6 +98,11 @@ export default async function SellerOrders({
           ยืนยันไม่ได้ — สินค้าหมดสต็อกแล้ว (มีผู้ซื้อรายอื่นตัดของไปก่อน) กรุณายกเลิกรายการนี้
         </div>
       )}
+      {sp.error === "state" && (
+        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
+          ทำรายการไม่ได้ในสถานะนี้ — ลองรีเฟรชหน้า (ต้องกด &ldquo;ยืนยันรายการ&rdquo; ก่อนจึงจะแจ้งจัดส่งได้)
+        </div>
+      )}
 
       {orders.length === 0 ? (
         <div className="card p-10 text-center text-slate-400">
@@ -195,8 +200,9 @@ export default async function SellerOrders({
                       </div>
                     )}
 
-                    {/* ใส่เลขพัสดุ — นัดรับไม่ต้องใส่ */}
-                    {(o.status === "confirmed" || o.status === "pending") && (
+                    {/* จัดส่งได้หลัง "ยืนยัน" แล้วเท่านั้น (ยืนยัน = ตัดสต็อก) — ตอน pending
+                        แสดงแค่ปุ่มยืนยัน/ยกเลิก ไม่โชว์ฟอร์มจัดส่งให้กดแล้วเด้งเงียบ */}
+                    {o.status === "confirmed" && (
                       <form action={ship} className="flex flex-wrap items-end gap-2">
                         {shipping ? (
                           <>

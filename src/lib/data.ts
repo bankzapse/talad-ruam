@@ -897,24 +897,28 @@ export async function createPayment(
   sellerId: string,
   packageId: string,
   slipUrl: string | null,
-  amountOverride?: number // ยอดรวมเลขลงท้าย (satang) เพื่อจับคู่สลิป
+  amountOverride?: number,
+  couponCode?: string | null // คูปองที่ใช้ — เก็บไว้ "นับใช้" ตอนยืนยัน (ทั้ง auto/มือ)
 ): Promise<Payment> {
   const pkgs = await getPackages();
   const pkg = pkgs.find((p) => p.id === packageId);
   const amount = amountOverride && amountOverride > 0 ? amountOverride : pkg?.price ?? 0;
   if (isSupabaseReady()) {
-    const { data } = await sb()
-      .from("payments")
-      .insert({
-        seller_id: sellerId,
-        package_id: packageId,
-        amount,
-        slip_url: slipUrl,
-        status: "pending",
-      })
-      .select("*")
-      .single();
-    return rowToPayment(data!);
+    const insert: Record<string, unknown> = {
+      seller_id: sellerId,
+      package_id: packageId,
+      amount,
+      slip_url: slipUrl,
+      status: "pending",
+    };
+    if (couponCode) insert.coupon_code = couponCode;
+    let res = await sb().from("payments").insert(insert).select("*").single();
+    // เผื่อยังไม่รัน migration 017 (คอลัมน์ coupon_code) → บันทึกได้โดยไม่มีคูปอง
+    if (res.error && couponCode) {
+      const { coupon_code: _c, ...rest } = insert;
+      res = await sb().from("payments").insert(rest).select("*").single();
+    }
+    return rowToPayment(res.data!);
   }
   const payment: Payment = {
     id: `pay-${Math.random().toString(36).slice(2, 8)}`,
@@ -926,6 +930,7 @@ export async function createPayment(
     createdAt: new Date().toISOString(),
     verifiedAt: null,
   };
+  (payment as { couponCode?: string }).couponCode = couponCode ?? undefined;
   db.payments.unshift(payment);
   return payment;
 }
@@ -966,6 +971,8 @@ export async function verifyPayment(paymentId: string, slipRef?: string | null):
       .from("sellers")
       .update({ membership_expires_at: base.toISOString() })
       .eq("id", seller.id);
+    // นับใช้คูปองตรงนี้ (ทั้ง auto/มือผ่านทางนี้เหมือนกัน) — ครั้งเดียวต่อ payment
+    if (pay.coupon_code) await redeemCoupon(pay.coupon_code as string);
     await logAdmin("ยืนยันการจ่าย", `${seller.displayName} • ${pkg.name} • ${pkg.price}฿`);
     return;
   }
@@ -984,6 +991,8 @@ export async function verifyPayment(paymentId: string, slipRef?: string | null):
   base.setDate(base.getDate() + pkg.days);
   seller.membershipExpiresAt = base.toISOString();
   db.counters.paymentSuccess += 1;
+  const cc = (pay as { couponCode?: string }).couponCode;
+  if (cc) await redeemCoupon(cc);
   await logAdmin("ยืนยันการจ่าย", `${seller.displayName} • ${pkg.name} • ${pkg.price}฿`);
 }
 
@@ -1744,8 +1753,13 @@ export async function redeemCoupon(code: string): Promise<void> {
   const c = code.trim().toUpperCase();
   if (isSupabaseReady()) {
     try {
-      const cur = await getUsableCoupon(c);
-      if (cur) await sb().from("coupons").update({ used_count: cur.usedCount + 1 }).eq("code", c);
+      // atomic (migration 017) — กัน race ใช้เกิน max_uses
+      const { error } = await sb().rpc("redeem_coupon", { p_code: c });
+      if (error) {
+        // ยังไม่รัน migration 017 → fallback แบบเดิม (มี race เล็กน้อย)
+        const cur = await getUsableCoupon(c);
+        if (cur) await sb().from("coupons").update({ used_count: cur.usedCount + 1 }).eq("code", c);
+      }
     } catch {
       /* ignore */
     }
@@ -1855,8 +1869,12 @@ export async function saveOtpRow(row: OtpRow): Promise<void> {
 
 export async function bumpOtpAttempt(phone: string): Promise<void> {
   if (isSupabaseReady()) {
-    const cur = await getOtpRow(phone);
-    if (cur) await sb().from("otp_codes").update({ attempts: cur.attempts + 1 }).eq("phone", phone);
+    // atomic (migration 017) — กัน race เดารหัสพร้อมกันเลี่ยง lockout
+    const { error } = await sb().rpc("bump_otp_attempt", { p_phone: phone });
+    if (error) {
+      const cur = await getOtpRow(phone);
+      if (cur) await sb().from("otp_codes").update({ attempts: cur.attempts + 1 }).eq("phone", phone);
+    }
     return;
   }
   const r = (db.otp ?? []).find((o) => o.phone === phone);
@@ -1869,4 +1887,80 @@ export async function clearOtp(phone: string): Promise<void> {
     return;
   }
   if (db.otp) db.otp = db.otp.filter((o) => o.phone !== phone);
+}
+
+// ---- จำกัดจำนวนส่ง OTP ต่อร้าน (กัน SMS bombing — audit #2) ----
+export async function countOtpSendsToday(sellerId: string): Promise<number> {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  if (isSupabaseReady()) {
+    try {
+      const { count } = await sb()
+        .from("otp_send_log")
+        .select("id", { count: "exact", head: true })
+        .eq("seller_id", sellerId)
+        .gte("created_at", since);
+      return count ?? 0;
+    } catch {
+      return 0; // ยังไม่รัน migration 017 → ไม่บล็อก (per-phone limit ยังทำงาน)
+    }
+  }
+  return (db.otpSendLog ?? []).filter((r) => r.sellerId === sellerId && r.at >= Date.parse(since)).length;
+}
+
+export async function logOtpSend(sellerId: string): Promise<void> {
+  if (isSupabaseReady()) {
+    try {
+      await sb().from("otp_send_log").insert({ seller_id: sellerId });
+    } catch {
+      /* ยังไม่รัน migration 017 */
+    }
+    return;
+  }
+  (db.otpSendLog ??= []).push({ sellerId, at: Date.now() });
+}
+
+// ---- กันฟาร์มทดลองฟรีข้ามการลบบัญชี (audit #5) ----
+// เก็บ "แฮช" เบอร์ที่เคยใช้ทดลอง — ลบบัญชีแล้วเบอร์ว่าง แต่แฮชยังกันได้
+export async function markTrialPhone(phoneHash: string): Promise<void> {
+  if (isSupabaseReady()) {
+    try {
+      await sb().from("trial_used_phones").upsert({ phone_hash: phoneHash });
+    } catch {
+      /* ยังไม่รัน migration 017 */
+    }
+    return;
+  }
+  (db.trialPhones ??= new Set()).add(phoneHash);
+}
+
+export async function trialPhoneUsed(phoneHash: string): Promise<boolean> {
+  if (isSupabaseReady()) {
+    try {
+      const { data } = await sb()
+        .from("trial_used_phones")
+        .select("phone_hash")
+        .eq("phone_hash", phoneHash)
+        .maybeSingle();
+      return !!data;
+    } catch {
+      return false;
+    }
+  }
+  return (db.trialPhones ?? new Set()).has(phoneHash);
+}
+
+// ลบ OTP ที่หมดอายุ (เรียกเป็นครั้งคราวจาก sendOtp — กัน PII ค้าง audit #7)
+export async function purgeExpiredOtp(): Promise<void> {
+  if (isSupabaseReady()) {
+    try {
+      await sb().rpc("purge_expired_otp");
+    } catch {
+      /* ยังไม่รัน migration */
+    }
+    return;
+  }
+  if (db.otp) {
+    const cut = Date.now() - 24 * 60 * 60 * 1000;
+    db.otp = db.otp.filter((o) => Date.parse(o.expiresAt) >= cut);
+  }
 }

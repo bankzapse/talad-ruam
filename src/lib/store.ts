@@ -37,7 +37,9 @@ interface DB {
     active: boolean;
     expiresAt: string | null;
   }[];
-  // OTP (migration 016 — demo path)
+  // OTP rate-limit + trial-phone (migration 016/017 — demo path)
+  otpSendLog?: { sellerId: string; at: number }[];
+  trialPhones?: Set<string>;
   otp?: {
     phone: string;
     codeHash: string;

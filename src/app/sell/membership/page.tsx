@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function Membership({
   searchParams,
 }: {
-  searchParams: Promise<{ paid?: string; error?: string; coupon?: string }>;
+  searchParams: Promise<{ paid?: string; error?: string; coupon?: string; trialused?: string }>;
 }) {
   const seller = await getCurrentSeller();
   if (!seller) redirect(signInUrl({ next: "/sell/membership" }));
@@ -78,6 +78,11 @@ export default async function Membership({
       {sp.error === "noslip" && (
         <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
           กรุณาแนบสลิปการโอนก่อนกดยืนยัน
+        </div>
+      )}
+      {sp.trialused === "1" && (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
+          เบอร์นี้เคยใช้สิทธิ์ทดลองฟรีแล้ว — เลือกแพ็กด้านล่างเพื่อใช้งานต่อ
         </div>
       )}
 

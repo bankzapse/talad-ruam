@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual, randomInt } from "node:crypto";
-import { getOtpRow, saveOtpRow, bumpOtpAttempt, clearOtp, type OtpRow } from "./data";
+import { getOtpRow, saveOtpRow, bumpOtpAttempt, clearOtp, purgeExpiredOtp, type OtpRow } from "./data";
 
 // -----------------------------------------------------------------------------
 // OTP ยืนยันเบอร์ผ่าน SMS
@@ -42,6 +42,11 @@ function secret(): string {
 }
 function hashCode(phone: string, code: string): string {
   return createHmac("sha256", secret()).update(`${phone}.${code}`).digest("hex");
+}
+
+// แฮชเบอร์ (ไม่เก็บเบอร์จริง) — ใช้กันฟาร์มทดลองข้ามการลบบัญชี (PDPA-friendly)
+export function hashPhone(phone: string): string {
+  return createHmac("sha256", secret()).update(`trial.${normalizePhone(phone)}`).digest("hex");
 }
 
 // เบอร์ 0xx → 66xx (บาง provider ต้องการรูปสากล) — SMSOK ใช้ 0 นำหน้า
@@ -127,6 +132,7 @@ export type SendResult =
 // ขอรหัส OTP — สร้าง+เก็บแฮช แล้วส่ง SMS
 export async function sendOtp(phone: string): Promise<SendResult> {
   const now = Date.now();
+  void purgeExpiredOtp(); // เก็บกวาด OTP หมดอายุเป็นครั้งคราว (ไม่บล็อกการส่ง)
   const existing = await getOtpRow(phone);
 
   // กันกดส่งรัว

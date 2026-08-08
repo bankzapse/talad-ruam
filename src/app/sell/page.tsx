@@ -236,13 +236,14 @@ export default async function SellHome({
                 >
                   แก้ไข
                 </Link>
-                {l.status === "draft" && (
+                {/* ร่าง + ที่ถูกทีมงานระงับ (hidden) → ส่งขออนุมัติใหม่ได้ (backend รองรับ) */}
+                {(l.status === "draft" || l.status === "hidden") && (
                   <form action={submitListingAction.bind(null, l.id)}>
                     <SubmitButton
                       className="btn-primary px-3 py-1.5 text-xs"
                       pendingText="กำลังส่ง…"
                     >
-                      ส่งขออนุมัติ
+                      {l.status === "hidden" ? "ขอตรวจใหม่" : "ส่งขออนุมัติ"}
                     </SubmitButton>
                   </form>
                 )}

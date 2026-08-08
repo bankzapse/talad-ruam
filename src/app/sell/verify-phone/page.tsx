@@ -17,6 +17,7 @@ const ERR: Record<string, string> = {
   rate_limited: "ขอรหัสบ่อยเกินไป ลองใหม่ในอีก 1 ชั่วโมง",
   send_failed: "ส่ง SMS ไม่สำเร็จ ลองใหม่อีกครั้ง หรือติดต่อทีมงาน",
   not_configured: "ระบบ OTP ยังไม่พร้อม ติดต่อทีมงาน",
+  seller_limit: "ขอรหัสครบโควตาวันนี้แล้ว (กันการส่งถี่เกินไป) ลองใหม่พรุ่งนี้",
 };
 
 export default async function VerifyPhone({

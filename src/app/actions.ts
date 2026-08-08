@@ -20,7 +20,6 @@ import {
   isSlipRefUsed,
   getPaymentSettings,
   getUsableCoupon,
-  redeemCoupon,
   createCoupon,
   setCouponActive,
   rejectPayment,
@@ -36,6 +35,10 @@ import {
   updatePaymentSettings,
   setSellerPhoneVerified,
   getSellerByPhone,
+  countOtpSendsToday,
+  logOtpSend,
+  trialPhoneUsed,
+  markTrialPhone,
   setSellerCompanyVerified,
   updateShopProfile,
   reviewShopVerification,
@@ -57,7 +60,7 @@ import {
   updateSystemSettings,
   updateNotifySettings,
 } from "@/lib/data";
-import { isValidThaiMobile, normalizePhone, verifyOtp, sendOtp } from "@/lib/otp";
+import { isValidThaiMobile, normalizePhone, verifyOtp, sendOtp, hashPhone } from "@/lib/otp";
 import type { Unit, DeliveryMethod } from "@/lib/types";
 import { needsShipping } from "@/lib/types";
 import { notify } from "@/lib/notify";
@@ -320,7 +323,13 @@ export async function sendOtpAction(formData: FormData) {
   const owner = await getSellerByPhone(phone);
   if (owner && owner.id !== seller!.id) redirect("/sell/verify-phone?error=taken");
 
+  // จำกัดต่อร้าน — กันยิง SMS ไปเบอร์มั่ว ๆ ไม่จำกัด (audit #2)
+  if ((await countOtpSendsToday(seller!.id)) >= 10) {
+    redirect("/sell/verify-phone?error=seller_limit");
+  }
+
   const res = await sendOtp(phone);
+  if (res.ok) await logOtpSend(seller!.id);
   const p = new URLSearchParams({ phone });
   if (res.ok) {
     p.set("sent", "1");
@@ -353,12 +362,16 @@ export async function verifyPhoneAction(formData: FormData) {
 export async function startTrialAction(_sellerId: string) {
   const seller = await getCurrentSeller();
   if (!seller) redirect("/login");
-  // ทดลองฟรีต้องยืนยันเบอร์ก่อน — 1 เบอร์ = 1 สิทธิ์ (setSellerPhoneVerified กันเบอร์ซ้ำ)
-  // ไม่งั้นเปลี่ยน LINE account = ได้ทดลองใหม่ไม่จำกัด ไม่ต้องจ่ายค่าสมาชิกเลย
+  // ทดลองฟรีต้องยืนยันเบอร์ก่อน — 1 เบอร์ = 1 สิทธิ์
   if (!seller!.phoneVerified) {
     redirect("/sell/verify-phone?need=trial");
   }
+  // เบอร์นี้เคยใช้ทดลองแล้ว (แม้จะลบบัญชีเก่าไป — แฮชยังกันได้) audit #5
+  if (seller!.phone && (await trialPhoneUsed(hashPhone(seller!.phone)))) {
+    redirect("/sell/membership?trialused=1");
+  }
   await startTrial(seller!.id);
+  if (seller!.phone) await markTrialPhone(hashPhone(seller!.phone));
   redirect("/sell/membership");
 }
 
@@ -386,18 +399,18 @@ export async function payAction(_sellerId: string, formData: FormData) {
   const amount =
     pkg && payAmount >= effPrice && payAmount < effPrice + 1 ? payAmount : effPrice;
 
-  const payment = await createPayment(seller!.id, packageId, slipPath, amount);
+  // เก็บคูปองไว้บน payment → นับใช้ตอน "ยืนยัน" (ทั้ง auto และ admin ตรวจมือ)
+  const payment = await createPayment(seller!.id, packageId, slipPath, amount, coupon?.code);
 
   // ถ้าตั้งค่า API ตรวจสลิป (SLIP_VERIFY_*) → ยืนยันอัตโนมัติเมื่อ:
-  //   1. ยอดตรงเป๊ะ (รวมเลขลงท้าย)  2. โอนเข้าบัญชีบริษัทจริง  3. สลิปยังไม่เคยถูกใช้
-  // ขาดข้อไหน = ไม่ auto-verify ตกไปให้ admin ตรวจมือ (กันสลิปปลอม/โอนให้คนอื่น/ใช้ซ้ำ)
+  //   1. ยอดตรงเป๊ะ  2. โอนเข้าบัญชีบริษัทจริง  3. สลิปยังไม่เคยถูกใช้
+  // ขาดข้อไหน = ตกไปให้ admin ตรวจมือ · การนับคูปองอยู่ใน verifyPayment แล้ว
   if (pkg) {
     const paySettings = await getPaymentSettings();
     const receiver = paySettings.promptpayId || paySettings.accountNo || "";
     const result = await verifySlip(slipPath, amount ?? effPrice, receiver);
     if (result?.verified && !(await isSlipRefUsed(result.ref))) {
       await verifyPayment(payment.id, result.ref);
-      if (coupon) await redeemCoupon(coupon.code); // นับใช้คูปองเมื่อจ่ายสำเร็จเท่านั้น
     }
   }
   redirect("/sell/membership?paid=1");
