@@ -62,7 +62,7 @@ function toLiffLanding(req: NextRequest, role: "seller" | "buyer", target: strin
   return NextResponse.redirect(url);
 }
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
 
   // ---- หน้าที่ต้องล็อกอิน ----
